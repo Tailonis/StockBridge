@@ -10,7 +10,7 @@ if (getenv('APP_ENV') !== 'test' || $db->one('SELECT DATABASE() n')['n'] !== 'st
     throw new RuntimeException('Test database required');
 }
 $name = bin2hex(random_bytes(16));
-$file = '/srv/imports/' . $name;
+$file = Imports::filePath($name);
 passthru('php bin/console csv:generate > ' . escapeshellarg($file), $code);
 if ($code) {
     throw new RuntimeException('Generation failed');

@@ -39,19 +39,27 @@ final class Jobs
 
     public function retry(int $id): array
     {
-        $this->db->run("UPDATE jobs SET status='pending',attempts=0,due=NOW(),error=NULL WHERE id=? AND status='failed'", [$id]);
-        if (!$this->db->conn->affected_rows) {
-            throw new Problem('Only failed jobs can be retried', 409);
-        }
-        $this->db->audit('job.retry', $id);
+        return $this->db->tx(function () use ($id) {
+            $this->db->run("UPDATE jobs SET status='pending',attempts=0,due=NOW(),error=NULL WHERE id=? AND status='failed'", [$id]);
+            if (!$this->db->conn->affected_rows) {
+                throw new Problem('Only failed jobs can be retried', 409);
+            }
+            $this->db->run("UPDATE import_batches b JOIN jobs j ON j.argument=b.id AND j.type='csv'
+            SET b.status='pending' WHERE j.id=? AND b.status='failed'", [$id]);
+            $this->db->audit('job.retry', $id);
 
-        return ['id' => $id];
+            return ['id' => $id];
+        });
     }
 
     public function claim(): ?array
     {
         return $this->db->tx(function () {
-            $this->db->run("UPDATE jobs SET status='failed',error='Lease exhausted',owner=NULL WHERE status='processing' AND due<=NOW() AND attempts>=3");
+            // Expired final leases have no worker left to finish the associated batch.
+            $this->db->run("UPDATE jobs j LEFT JOIN import_batches b ON j.type='csv' AND b.id=j.argument
+                SET j.status='failed', j.error='Lease exhausted', j.owner=NULL,
+                    b.status=IF(b.status='completed','completed','failed')
+                WHERE j.status='processing' AND j.due<=NOW() AND j.attempts>=3");
             $row = $this->db->one("SELECT * FROM jobs WHERE status IN ('pending','retry','processing') AND due<=NOW() AND attempts<3 ORDER BY due,id LIMIT 1 FOR UPDATE SKIP LOCKED");
             if (!$row) {
                 return null;
@@ -86,10 +94,13 @@ final class Jobs
             $status = $j['attempts'] >= 3 ? 'failed' : 'retry';
             $error = $e instanceof Problem ? $e->getMessage() : $e::class;
         }
-        $this->db->run('UPDATE jobs SET status=?,owner=NULL,error=?,due=TIMESTAMPADD(SECOND,?,NOW()) WHERE id=? AND owner=?', [$status, $error, 10 ** $j['attempts'], $j['id'], $j['owner']]);
-        if ($status === 'failed' && $j['type'] === 'csv' && $this->db->conn->affected_rows) {
-            $this->db->run("UPDATE import_batches SET status='failed' WHERE id=? AND status<>'completed'", [$j['argument']]);
-        }
+        $this->db->tx(function () use ($status, $error, $j) {
+            $delay = $status === 'retry' ? 10 ** $j['attempts'] : 0;
+            $this->db->run('UPDATE jobs SET status=?,owner=NULL,error=?,due=TIMESTAMPADD(SECOND,?,NOW()) WHERE id=? AND owner=?', [$status, $error, $delay, $j['id'], $j['owner']]);
+            if ($status === 'failed' && $j['type'] === 'csv' && $this->db->conn->affected_rows) {
+                $this->db->run("UPDATE import_batches SET status='failed' WHERE id=? AND status<>'completed'", [$j['argument']]);
+            }
+        });
         error_log((string) json_encode(['job' => $j['id'], 'attempt' => $j['attempts'], 'status' => $status, 'error' => $error]));
 
         return true;

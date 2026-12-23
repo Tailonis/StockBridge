@@ -129,7 +129,7 @@ final class WorkflowsTest extends DatabaseCase
     {
         foreach ([true, false] as $dry) {
             $name = bin2hex(random_bytes(16));
-            $path = '/srv/imports/' . $name;
+            $path = Imports::filePath($name);
             copy('tests/Fixtures/mixed.csv', $path);
             $import = new Imports($this->db);
             $id = $import->register($name, ',', $dry)['id'];
@@ -186,7 +186,7 @@ final class WorkflowsTest extends DatabaseCase
     {
         $imports = new Imports($this->db);
         $name = bin2hex(random_bytes(16));
-        $path = '/srv/imports/' . $name;
+        $path = Imports::filePath($name);
         $data = "\xEF\xBB\xBF" . implode(';', Imports::HEADER) . "\n";
         for ($i = 1; $i <= 201; $i++) {
             $data .= "BOM-$i;Router;Aster;X;Routers;Used;\"Quoted; text\";1.30;2.90\n";
@@ -215,5 +215,26 @@ final class WorkflowsTest extends DatabaseCase
         } finally {
             $this->db->conn->rollback();
         }
+    }
+
+    public function testFinalLeaseAndManualRetryKeepBatchInSync(): void
+    {
+        $file = bin2hex(random_bytes(16));
+        $path = Imports::filePath($file);
+        copy('tests/Fixtures/valid.csv', $path);
+        $id = (new Imports($this->db))->register($file, ',', true)['id'];
+        $job = $this->jobs->claim();
+        self::assertSame($id, $job['argument']);
+        $this->db->run('UPDATE jobs SET attempts=3,due=NOW()-INTERVAL 1 SECOND WHERE id=?', [$job['id']]);
+        $this->db->run("UPDATE import_batches SET status='processing' WHERE id=?", [$id]);
+        self::assertNull($this->jobs->claim());
+        $states = fn () => $this->db->one('SELECT j.status job,b.status batch FROM jobs j JOIN import_batches b ON b.id=j.argument WHERE j.id=?', [$job['id']]);
+        self::assertSame(['job' => 'failed', 'batch' => 'failed'], $states());
+        $this->jobs->retry($job['id']);
+        self::assertSame(['job' => 'pending', 'batch' => 'pending'], $states());
+        self::assertTrue($this->jobs->work());
+        self::assertSame(['job' => 'completed', 'batch' => 'completed'], $states());
+        self::assertSame(1, $this->db->one("SELECT COUNT(*) n FROM audit_logs WHERE action='import.completed' AND reference=?", [$id])['n']);
+        unlink($path);
     }
 }
