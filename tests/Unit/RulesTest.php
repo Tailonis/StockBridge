@@ -51,4 +51,17 @@ final class RulesTest extends PHPUnit\Framework\TestCase
         self::assertSame(400, Transport::delay(2, 0));
         self::assertSame(2000, Transport::delay(1, 2));
     }
+
+    public function testMalformedJsonObjectsAreNotEmptyProviderPages(): void
+    {
+        $http = new Transport();
+        foreach ([[new DemoMarket($http), ['more' => false]], [new TradeHub($http), ['sales' => [['stage' => 'ACCEPTED']], 'next' => null]]] as [$market,$data]) {
+            try {
+                $market->map($data);
+                self::fail('Expected invalid page');
+            } catch (Problem $e) {
+                self::assertSame(502, $e->getCode());
+            }
+        }
+    }
 }

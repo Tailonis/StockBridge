@@ -48,7 +48,7 @@ final class Orders
             $id = $this->db->run('INSERT INTO orders(customer,warehouse_id,account_id,external_id) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)', [$customer, $w, $account, $ext]);
             if ($this->db->one('SELECT product_id FROM order_items WHERE order_id=? LIMIT 1', [$id])) {
                 $existing = $this->get($id);
-                if ($existing['customer'] !== $customer || $existing['warehouse_id'] !== $w || array_column($existing['items'], 'quantity', 'product_id') !== $lines) {
+                if ($existing['external_id'] !== $ext || $existing['customer'] !== $customer || $existing['warehouse_id'] !== $w || array_column($existing['items'], 'quantity', 'product_id') !== $lines) {
                     throw new Problem('External order conflict', 409);
                 }
 

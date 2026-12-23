@@ -237,4 +237,27 @@ final class WorkflowsTest extends DatabaseCase
         self::assertSame(1, $this->db->one("SELECT COUNT(*) n FROM audit_logs WHERE action='import.completed' AND reference=?", [$id])['n']);
         unlink($path);
     }
+
+    public function testProviderRejectionDoesNotCountAsSuccess(): void
+    {
+        foreach ([true, false] as $stock) {
+            try {
+                (new Sync($this->db, new Transport('declined')))->run(1, $stock);
+                self::fail('Provider rejected the update');
+            } catch (Problem $e) {
+                self::assertSame($stock ? 502 : 503, $e->getCode());
+                self::assertSame('failed', $this->db->one('SELECT status FROM marketplace_sync_runs ORDER BY id DESC LIMIT 1')['status']);
+            }
+        }
+    }
+
+    public function testExternalReferenceCollationCannotReplayDifferentOrder(): void
+    {
+        $payload = $this->order($this->product('CASE')) + ['account_id' => 1, 'external_id' => 'Id-Cased'];
+        $this->orders->create($payload);
+        $payload['external_id'] = 'id-cased';
+        $this->expectException(Problem::class);
+        $this->expectExceptionCode(409);
+        $this->orders->create($payload);
+    }
 }

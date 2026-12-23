@@ -48,6 +48,10 @@ if (str_ends_with($path, '/orders')) {
     exit;
 }
 if (str_ends_with($path, '/inventory') || str_ends_with($path, '/status')) {
+    if ($mode === 'declined') {
+        echo '{"ok":false}';
+        exit;
+    }
     file_put_contents('/tmp/' . hash('sha256', $path), json_encode($input));
     echo '{"ok":true}';
     exit;
