@@ -23,6 +23,8 @@ Open [localhost:8187](http://localhost:8187). Setup installs dependencies, migra
 | manager | BridgeDemo42! | Operations and personal token issuance |
 | viewer | BridgeDemo42! | Read only |
 
+Follow the [15-minute manual verification plan](docs/MANUAL_QA.md) to check permissions, move stock between warehouses and trace an order through fulfillment and return.
+
 Seed data includes 120 products across six categories, 120 orders, 360 opening receipts, reservations, shipments, a simulated failed job and two accounts. Timestamps are relative to setup. Cron can immediately add orders and change counts.
 
 ## Try the API
@@ -58,7 +60,9 @@ erDiagram
 
 ## Verification and operations
 
-| Make | Direct Compose command |
+Run `make test analyse lint` for the PHP checks, then `make acceptance` for the browser and HTTP contract suite. The latter builds an isolated Linux test image containing Chromium, Selenium and openapi-core. It uses the running Compose stack, an ephemeral Apache container and the dedicated test schema. No host browser, Python installation or frontend build is required. See the [verification matrix](docs/ACCEPTANCE.md) and [test guide](docs/TESTING.md).
+
+| Make | Shell equivalent |
 |---|---|
 | `make up` | `docker compose up --build -d` |
 | `make migrate` | `docker compose exec -T app php bin/console migrate` |
@@ -68,6 +72,7 @@ erDiagram
 | `make test-integration` | `docker compose exec -T app sh bin/test Integration` |
 | `make test-functional` | `docker compose exec -T app sh bin/test Functional` |
 | `make test-concurrency` | `docker compose exec -T app sh bin/test Concurrency` |
+| `make acceptance` | `sh bin/acceptance` on a Docker host with a POSIX shell |
 | `make analyse` | `docker compose exec -T app vendor/bin/phpstan analyse` |
 | `make lint` | `docker compose exec -T app sh bin/lint` |
 | `make demo` | Run the full test command followed by `docker compose exec -T app php bin/console inventory:reconcile` |

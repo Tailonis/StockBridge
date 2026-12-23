@@ -8,3 +8,4 @@
 - [x] 6 Administration. Signed in and inspected all routes in IDE browser. Also inspected dashboard in a 375px frame.
 - [x] 7 Verification. 24 tests and 352 assertions passed. PHPStan level 5 and uncached style checks clean. Measured CSV dry run and captured query plans.
 - [x] 8 Documentation. Local clone startup, screenshot, walkthrough and final review completed. Final suite reached 28 tests and 484 assertions. See ACCEPTANCE.md for scope.
+- [x] Repeat review. Added isolated Chromium and OpenAPI acceptance, checked all 32 operations, extended PHPUnit to 33 tests and 537 assertions and reviewed dashboard filters, lease recovery and provider rejection paths.
