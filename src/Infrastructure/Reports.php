@@ -62,18 +62,26 @@ final class Reports
         }
         $tail = $resource === 'inventory' ? ', warehouse_id' : '';
 
-        return ['rows' => $this->db->rows("SELECT * FROM $source $where ORDER BY $sort $dir, $cols[0] DESC $tail LIMIT ? OFFSET ?", [...$args, $size, ($page - 1) * $size]), 'total' => $this->db->one("SELECT COUNT(*) n FROM $source $where", $args)['n'], 'page' => $page, 'sorts' => $cols];
+        return [
+            'rows' => $this->db->rows("SELECT * FROM $source $where ORDER BY $sort $dir, $cols[0] DESC $tail LIMIT ? OFFSET ?", [...$args, $size, ($page - 1) * $size]),
+            'total' => $this->db->one("SELECT COUNT(*) n FROM $source $where", $args)['n'],
+            'page' => $page,
+            'sorts' => $cols,
+        ];
     }
 
     public function dashboard(): array
     {
-        return ['metrics' => $this->db->one("SELECT (SELECT COUNT(*) FROM products WHERE active=1) products,COALESCE(SUM(on_hand-reserved),0) available, COALESCE(SUM(reserved),0) reserved,COALESCE(SUM(cost*on_hand),0) valuation,
+        return [
+            'metrics' => $this->db->one("SELECT (SELECT COUNT(*) FROM products WHERE active=1) products,COALESCE(SUM(on_hand-reserved),0) available, COALESCE(SUM(reserved),0) reserved,COALESCE(SUM(cost*on_hand),0) valuation,
 (SELECT COUNT(*) FROM orders WHERE status='pending') pending,
 (SELECT COUNT(*) FROM jobs WHERE status='failed' AND type IN('sync','stock')) failures,
 (SELECT COUNT(*) FROM (SELECT p.id FROM products p LEFT JOIN inventory_balances b ON p.id=b.product_id WHERE p.active=1 GROUP BY p.id HAVING COALESCE(SUM(on_hand-reserved),0)<10) low) low FROM inventory_balances JOIN products ON products.id=product_id"),
             'low' => $this->db->rows('SELECT sku,name,COALESCE(SUM(on_hand-reserved),0) available FROM products p LEFT JOIN inventory_balances b ON p.id=b.product_id WHERE p.active=1 GROUP BY p.id HAVING available<10 ORDER BY available,sku LIMIT 5'),
-            'orders' => $this->listing('orders', ['limit' => 5])['rows'], 'sync' => $this->listing('sync', ['limit' => 4])['rows'],
-            'chart' => $this->db->rows('SELECT DATE(created_at) day,SUM(GREATEST(physical_delta,0)) inbound,SUM(GREATEST(-physical_delta,0)) outbound FROM inventory_movements WHERE created_at>=CURRENT_DATE-INTERVAL 13 DAY GROUP BY day ORDER BY day')];
+            'orders' => $this->listing('orders', ['limit' => 5])['rows'],
+            'sync' => $this->listing('sync', ['limit' => 4])['rows'],
+            'chart' => $this->db->rows('SELECT DATE(created_at) day,SUM(GREATEST(physical_delta,0)) inbound,SUM(GREATEST(-physical_delta,0)) outbound FROM inventory_movements WHERE created_at>=CURRENT_DATE-INTERVAL 13 DAY GROUP BY day ORDER BY day'),
+        ];
     }
 
     public function bySku(string $sku): array

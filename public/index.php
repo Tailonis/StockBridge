@@ -45,7 +45,7 @@ try {
         if ($path === 'imports') {
             $a = $_POST;
         } else {
-            if (!str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json')) {
+            if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
                 throw new Problem('JSON required', 415);
             }
             $raw = file_get_contents('php://input', false, null, 0, 1048577);
@@ -61,6 +61,9 @@ try {
     if (!$api && $path === 'csrf' && $method === 'GET') {
         $data = ['csrf' => $_SESSION['csrf']];
     } elseif (!$api && $path === 'login' && $method === 'POST') {
+        if (!is_string($a['login'] ?? '') || !is_string($a['password'] ?? '')) {
+            throw new Problem('Invalid credentials', 401);
+        }
         $data = $auth->login((string) ($a['login'] ?? ''), (string) ($a['password'] ?? ''), $_SERVER['REMOTE_ADDR']);
         $data['csrf'] = $_SESSION['csrf'];
     } elseif (!$api && $path === 'logout' && $method === 'POST') {

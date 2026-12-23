@@ -57,7 +57,9 @@ final class ApiTest extends DatabaseCase
         $this->token = (new Auth($this->db))->token(1);
         $this->request(422, 'api/v1/products', ['price' => -1]);
         $p = ['sku' => 'HTTP', 'name' => 'Demo', 'manufacturer' => 'Aster', 'category' => 'Switches', 'grade' => 'Used', 'model' => 'Q', 'price' => '45.70', 'cost' => 10];
+        $this->request(404, 'api/v1/products/0', $p, 'zero', 'PATCH');
         $id = $this->request(201, 'api/v1/products', $p)['id'];
+        self::assertSame($id, $this->request(200, 'api/v1/products?sku=HTTP')['id']);
         $this->request(409, 'api/v1/products', $p, 'duplicate');
         $this->request(200, "api/v1/products/$id", ['price' => '50.50'], 'patch', 'PATCH');
         self::assertSame('50.50', $this->request(200, "api/v1/products/$id")['price']);
@@ -96,5 +98,38 @@ final class ApiTest extends DatabaseCase
         $csv = $this->request(200, 'api/v1/imports/' . $b['id'] . '/errors')[0];
         self::assertStringContainsString('Invalid condition', $csv);
         self::assertStringContainsString('Duplicate SKU', $csv);
+    }
+
+    public function testListsFiltersAndAdminRetry(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        foreach (['products', 'orders', 'inventory', 'marketplaces', 'sync', 'imports', 'audit-logs', 'shipments', 'jobs', 'movements'] as $route) {
+            $page = $this->request(200, "api/v1/$route?limit=2&dir=asc");
+            self::assertLessThanOrEqual(2, count($page['rows']));
+            self::assertNotEmpty($page['sorts']);
+        }
+        foreach (['dashboard', 'me', 'warehouses', 'orders/1'] as $route) {
+            self::assertNotEmpty($this->request(200, "api/v1/$route"));
+        }
+        $this->request(422, 'api/v1/products?active[]=1');
+        $this->request(400, 'api/v1/products', ['name' => 'Invalid'], '');
+        $this->request(422, 'api/v1/imports', ['file' => new CURLFile(realpath('tests/Fixtures/invalid.csv')), 'delimiter' => '|']);
+        $this->request(200, 'api/v1/jobs/2/retry', ['ok' => 1]);
+        self::assertTrue($this->jobs->work());
+        self::assertSame('completed', $this->db->one('SELECT status FROM jobs WHERE id=2')['status']);
+        $id = $this->request(200, 'api/v1/marketplaces/2/stock', ['ok' => 1])['id'];
+        self::assertTrue($this->jobs->work());
+        self::assertSame('completed', $this->db->one('SELECT status FROM jobs WHERE id=?', [$id])['status']);
+    }
+
+    public function testRateLimit(): void
+    {
+        $this->csrf = $this->request(200, 'ui/csrf')['csrf'];
+        for ($i = 0;$i < 10;$i++) {
+            $this->request(401, 'ui/login', ['login' => 'nobody', 'password' => 'wrong']);
+        }
+        $this->request(429, 'ui/login', ['login' => 'nobody', 'password' => 'wrong']);
+        $this->db->run("UPDATE attempts SET started=NOW()-INTERVAL 6 MINUTE WHERE ip='127.0.0.1'");
+        $this->request(200, 'ui/login', ['login' => 'manager', 'password' => 'BridgeDemo42!']);
     }
 }

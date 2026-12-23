@@ -39,7 +39,10 @@ final class Imports
         if (($file['error'] ?? 1) !== UPLOAD_ERR_OK || $file['size'] > 25000000 || !is_uploaded_file($file['tmp_name'])) {
             throw new Problem('Upload a CSV up to 25 MB');
         }
-        $delimiter = (string) ($a['delimiter'] ?? ',');
+        if (!is_string($a['delimiter'] ?? ',')) {
+            throw new Problem('Invalid delimiter');
+        }
+        $delimiter = $a['delimiter'] ?? ',';
         fclose($this->open($file['tmp_name'], $delimiter));
         $name = bin2hex(random_bytes(16));
         if (!move_uploaded_file($file['tmp_name'], '/srv/imports/' . $name)) {

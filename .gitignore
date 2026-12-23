@@ -4,3 +4,4 @@
 /var/*
 .phpunit*cache*
 .php-cs-fixer.cache
+!/var/.gitkeep

@@ -4,5 +4,6 @@ parameters:
         - src
         - public/index.php
         - bin/console
+        - bin/benchmark.php
         - database/seeds
         - docker/mock

@@ -20,6 +20,7 @@ final class Db
         $this->conn = new mysqli($test ? 'testdb' : 'db', 'bridge', 'local-demo-only', $test ? 'stockbridge_test' : 'stockbridge');
         $this->conn->set_charset('utf8mb4');
         $this->run("SET time_zone='+00:00'");
+        $this->run('SET SESSION innodb_lock_wait_timeout=4');
         $this->run('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
     }
 

@@ -73,6 +73,14 @@ final class Orders
         return $o;
     }
 
+    public function canRequestLabel(int $id): bool
+    {
+        return $this->db->one(
+            "SELECT id FROM orders WHERE id=? AND status='confirmed' AND expires_at>NOW(6)",
+            [$id]
+        ) !== null;
+    }
+
     public function transition(int $id, string $action, ?string $tracking = null): array
     {
         return $this->db->tx(function () use ($id, $action, $tracking) {

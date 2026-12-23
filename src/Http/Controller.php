@@ -40,7 +40,9 @@ final class Controller
             }
 
             return match($path) {
-                'dashboard' => $reports->dashboard(),'warehouses' => $reports->warehouses(),'me' => $user,
+                'dashboard' => $reports->dashboard(),
+                'warehouses' => $reports->warehouses(),
+                'me' => $user,
                 default => $reports->listing($path, $a)
             };
         }
@@ -62,9 +64,9 @@ final class Controller
         }
         $tracking = null;
         if ($method === 'POST' && preg_match('~^orders/(\\d+)/ship$~D', $path, $m)) {
-            $o = $orders->get((int) $m[1]);
-            if ($o['status'] === 'confirmed') {
-                $tracking = (new Shipping())->label($o['id']);
+            $id = (int) $m[1];
+            if ($orders->canRequestLabel($id)) {
+                $tracking = (new Shipping())->label($id);
             }
         }
 

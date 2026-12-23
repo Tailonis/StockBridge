@@ -7,6 +7,7 @@ namespace StockBridge\Application;
 use StockBridge\Domain\Problem;
 use StockBridge\Infrastructure\Db;
 use StockBridge\Infrastructure\DemoMarket;
+use StockBridge\Infrastructure\MarketplaceClient;
 use StockBridge\Infrastructure\TradeHub;
 use StockBridge\Infrastructure\Transport;
 
@@ -16,12 +17,19 @@ final class Sync
     {
     }
 
+    private function client(string $name): MarketplaceClient
+    {
+        return match ($name) {
+            'DemoMarket' => new DemoMarket($this->http),
+            'TradeHub' => new TradeHub($this->http),
+            default => throw new Problem('Unsupported account'),
+        };
+    }
+
     public function run(int $id, bool $stock = false): int
     {
         $name = $this->db->one('SELECT name FROM marketplace_accounts WHERE id=?', [$id])['name'] ?? throw new Problem('Unknown account', 404);
-        $client = match($name) {
-            'DemoMarket' => new DemoMarket($this->http),'TradeHub' => new TradeHub($this->http),default => throw new Problem('Unsupported account')
-        };
+        $client = $this->client($name);
         $run = $this->db->run("INSERT INTO marketplace_sync_runs(account_id,status) VALUES(?,'processing')", [$id]);
         $n = 0;
         $failed = 0;

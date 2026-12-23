@@ -173,4 +173,39 @@ final class WorkflowsTest extends DatabaseCase
         self::assertSame(['status' => 'pending', 'attempts' => 0], $this->db->one('SELECT status,attempts FROM jobs WHERE id=?', [$id]));
         $this->db->run("UPDATE jobs SET status='failed' WHERE id=?", [$id]);
     }
+
+    public function testBomQuotedDelimiterAndRestart(): void
+    {
+        $imports = new Imports($this->db);
+        $name = bin2hex(random_bytes(16));
+        $path = '/srv/imports/' . $name;
+        $data = "\xEF\xBB\xBF" . implode(';', Imports::HEADER) . "\n";
+        for ($i = 1; $i <= 201; $i++) {
+            $data .= "BOM-$i;Router;Aster;X;Routers;Used;\"Quoted; text\";1.30;2.90\n";
+        }
+        file_put_contents($path, $data);
+        $id = $imports->register($name, ';', false)['id'];
+        // Simulate a committed checkpoint followed by a process restart.
+        $this->db->run('UPDATE import_batches SET last_row=201,accepted=200 WHERE id=?', [$id]);
+        self::assertTrue($this->jobs->work());
+        self::assertSame(201, $this->db->one('SELECT accepted FROM import_batches WHERE id=?', [$id])['accepted']);
+        self::assertSame('Quoted; text', (new Reports($this->db))->bySku('BOM-201')['description']);
+        self::assertNull($this->db->one("SELECT id FROM products WHERE sku='BOM-200'"));
+        unlink($path);
+    }
+
+    public function testReconciliationReportsDriftWithoutRepair(): void
+    {
+        $p = $this->product('DRIFT');
+        $this->db->conn->begin_transaction();
+        try {
+            $this->db->run('UPDATE inventory_balances SET on_hand=17 WHERE product_id=?', [$p]);
+            $rows = $this->stock->reconcile();
+            self::assertCount(1, $rows);
+            self::assertSame($p, $rows[0]['product_id']);
+            self::assertSame([17, 0, 17], $this->balance($p));
+        } finally {
+            $this->db->conn->rollback();
+        }
+    }
 }

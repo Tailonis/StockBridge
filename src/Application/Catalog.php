@@ -17,7 +17,7 @@ final class Catalog
     public function save(array $data, ?int $id = null, bool $dry = false): array
     {
         return $this->db->tx(function () use ($data, $id, $dry) {
-            if ($id) {
+            if ($id !== null) {
                 $old = $this->db->one('SELECT * FROM products WHERE id=? FOR UPDATE', [$id]) ?? throw new Problem('Product missing', 404);
                 $data += $old;
             }
@@ -29,7 +29,7 @@ final class Catalog
                 return $p;
             }
             $args = array_values($p);
-            if ($id) {
+            if ($id !== null) {
                 $this->db->run('UPDATE products SET sku=?,name=?,manufacturer=?,model=?,category=?,grade=?,description=?,cost=?,price=?,active=? WHERE id=?', [...$args, $id]);
             } else {
                 $id = $this->db->run('INSERT INTO products(sku,name,manufacturer,model,category,grade,description,cost,price,active) VALUES(?,?,?,?,?,?,?,?,?,?)', $args);
