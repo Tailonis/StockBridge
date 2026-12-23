@@ -15,7 +15,7 @@ docker compose up --build -d
 docker compose exec -T app sh bin/setup
 ```
 
-Open [localhost:8187](http://localhost:8187). Setup installs dependencies, migrates, seeds an empty database, enables scheduling and prints `[]` when inventory reconciles. A new installation can show an unhealthy app until setup finishes. Run setup again after pulling changes. On an existing installation, apply the product version migration with `make migrate` before editing products, then restart the worker to load updated PHP code. To use another port, copy `.env.example` to `.env` and change `APP_PORT` before starting.
+Open [localhost:8187](http://localhost:8187). Setup installs dependencies, migrates, seeds an empty database, enables scheduling and prints `[]` when inventory reconciles. Setup also checks Apache over HTTP. A new installation can show an unhealthy app until setup finishes. On Linux the checkout directory must be traversable by the container web user. If Apache reports AH00529, check the bind mount permissions. Run setup again after pulling changes. On an existing installation, apply the product version migration with `make migrate` before editing products, then restart the worker to load updated PHP code. To use another port, copy `.env.example` to `.env` and change `APP_PORT` before starting.
 
 | Login | Local password | Access |
 |---|---|---|
@@ -51,9 +51,9 @@ PHP 8.3 under Apache 2.4 serves a vanilla JS administration client and a JSON AP
 erDiagram
   PRODUCTS ||--o{ INVENTORY_BALANCES : stocked
   WAREHOUSES ||--o{ INVENTORY_BALANCES : store
-  INVENTORY_BALANCES ||--o{ INVENTORY_MOVEMENTS : explain
-  MARKETPLACE_ACCOUNTS o|--o{ ORDERS : source
-  WAREHOUSES ||--o{ ORDERS : dispatch
+  INVENTORY_BALANCES ||..o{ INVENTORY_MOVEMENTS : explain
+  MARKETPLACE_ACCOUNTS |o..o{ ORDERS : source
+  WAREHOUSES ||..o{ ORDERS : dispatch
   ORDERS ||--|{ ORDER_ITEMS : contains
   PRODUCTS ||--o{ ORDER_ITEMS : identifies
   ORDER_ITEMS ||--o| STOCK_RESERVATIONS : holds

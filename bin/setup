@@ -3,3 +3,10 @@ set -eu
 COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --prefer-dist
 php bin/console setup
 php bin/console inventory:reconcile
+# CLI runs as root in the demo container. Check that Apache can read the bind mount too.
+php -r '
+$context = stream_context_create(["http" => ["timeout" => 3]]);
+if (@file_get_contents("http://127.0.0.1/health", false, $context) !== "{\"ok\":true}") {
+    fwrite(STDERR, "Apache health check failed. Check docker compose logs app and checkout directory permissions.\n");
+    exit(1);
+}'
