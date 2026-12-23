@@ -14,5 +14,6 @@ jobs:
       - run: make lint
       - run: make analyse
       - run: make test
+      - run: make acceptance
       - if: always()
         run: docker compose down

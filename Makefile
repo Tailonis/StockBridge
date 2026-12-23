@@ -32,3 +32,7 @@ explain:
 	docker compose exec -T db mariadb -ubridge -plocal-demo-only stockbridge < database/explain.sql
 logs:
 	docker compose logs -f
+
+.PHONY: acceptance
+acceptance:
+	sh bin/acceptance

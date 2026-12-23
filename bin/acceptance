@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+docker build -t stockbridge-acceptance tests/Acceptance
+web=$(docker compose run --rm --no-deps -d -e APP_ENV=test app)
+trap 'docker stop "$web" >/dev/null' EXIT
+run_check() {
+    docker run --rm --network "container:$web" --shm-size=512m \
+        --user 1000:1000 -e HOME=/tmp \
+        -v "$PWD/tests:/review/tests:ro" -v "$PWD/docs:/review/docs:ro" \
+        stockbridge-acceptance python -u "tests/Acceptance/$1.py"
+}
+docker exec "$web" php bin/console test:reset --confirm
+run_check contract
+docker exec "$web" php bin/console test:reset --confirm
+docker exec -d -u www-data "$web" php bin/console jobs:work
+run_check browser
+docker exec "$web" php bin/console inventory:reconcile
