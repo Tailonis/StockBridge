@@ -455,6 +455,7 @@ textarea {
   margin: 0 0 10px;
 }
 #notice {
+  pointer-events: none;
   position: fixed;
   right: 20px;
   bottom: 20px;

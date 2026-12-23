@@ -50,7 +50,18 @@ let csrf,
   rows,
   timer,
   version = 0;
-const canEdit = () => user.role !== "viewer";
+const canEdit = () => ["admin", "manager"].includes(user.role);
+const accessLabel = () =>
+  user.role === "admin" ? "Administrator" : canEdit() ? "Inventory manager" : "Viewer · Read only";
+const accessSummary = () =>
+  !canEdit()
+    ? "Read-only access to records, costs, audit history and CSV error reports."
+    : "Manage products, stock, orders, shipments, imports, marketplace syncs and personal API tokens. " +
+      (user.role === "admin" ? "You can retry failed jobs." : "Only administrators can retry failed jobs.");
+
+// Browser tabs share the session cookie. Never leave another account's controls on screen.
+const sessions = window.BroadcastChannel ? new BroadcastChannel("stockbridge-session") : null;
+if (sessions) sessions.onmessage = () => location.reload();
 async function api(
   path,
   body,
@@ -66,7 +77,7 @@ async function api(
   const result = await response.json();
   if (!response.ok) {
     if (response.status === 401 && user) location.reload();
-    throw Error(result.error.message);
+    throw Object.assign(Error(result.error.message), { field: result.error.field, status: response.status });
   }
   return result.data;
 }
@@ -207,7 +218,7 @@ function shell() {
     .join(
       "",
     )}</nav><div class="profile"><span class="avatar">${esc(user.login[0].toUpperCase())}</span><div>${esc(user.login)}<small>${esc(user.role)}</small></div><button title="Sign out" data-act="logout">${icon(11)}</button></div></aside>
- <main><div class="bar"><div class="title"><button id="menu" aria-label="Menu" data-act="menu">${icon(12)}</button><span class="muted">Workspace &nbsp; /</span><b></b></div><span class="live">Local environment</span></div><section></section></main>`;
+ <main><div class="bar"><div class="title"><button id="menu" aria-label="Menu" data-act="menu">${icon(12)}</button><span class="muted">Workspace &nbsp; /</span><b></b></div><a class="live" href="#settings" title="View permissions">${accessLabel()}</a></div><section></section></main>`;
   render();
 }
 function select(name, options, value = "") {
@@ -282,17 +293,17 @@ async function render() {
     imports: btn("Upload CSV", "upload"),
   };
   const descriptions = {
-    dashboard: "Stock, orders and channel activity across all warehouses.",
-    imports: "Upload up to 25 MB. Refresh to see completed batches.",
-    marketplaces: "Manage orders and stock for connected demo channels.",
-    jobs: "Scheduled work, attempts and recovery.",
+    dashboard: accessSummary(),
+    imports: canEdit() ? "Upload up to 25 MB. Refresh to see completed batches." : "View batches and download error reports.",
+    marketplaces: canEdit() ? "Manage orders and stock for connected demo channels." : "View channels and sync history.",
+    jobs: user.role === "admin" ? "Monitor scheduled work and retry failed jobs." : "View scheduled work and attempts. Only administrators can retry failed jobs.",
   };
   const head = `<div class="head"><div><h1>${names[page]}</h1><p>${context || descriptions[page] || ""}</p></div><div class="title">${page === "inventory" ? link("movements", "Movement log") : page === "marketplaces" ? link("sync", "Sync history") : ""}${canEdit() ? actions[page] || "" : ""}</div></div>`;
   try {
     if (page === "settings") {
       area.innerHTML =
         head +
-        `<article class="panel pad"><h2>${esc(user.login)} · ${esc(user.role)}</h2><p>USD · UTC · 30 minute reservations</p><p>Warehouses: ${warehouses.map((w) => esc(w.name)).join(", ")}</p><br>${canEdit() ? btn("Generate API token", "token") : ""}<p id="secret"></p></article>`;
+        `<article class="panel pad"><h2>${esc(user.login)} · ${esc(user.role)}</h2><p>${accessSummary()}</p><p>Local environment · USD · UTC · 30 minute reservations</p><p>Warehouses: ${warehouses.map((w) => esc(w.name)).join(", ")}</p><br>${canEdit() ? btn("Generate API token", "token") : ""}<p id="secret"></p></article>`;
       return;
     }
     delete params.sku;
@@ -386,17 +397,31 @@ async function product(id) {
       ],
       p.active,
     )}</label><label class="full">Description<textarea name="description">${esc(p.description)}</textarea></label>`;
+  // Keep the exact last attempt if the merged write commits but its reply is lost.
+  let attempt;
   dialog(
     id ? "Product · " + esc(p.sku) : "New product",
     html,
     canEdit()
-      ? (f, key) =>
-          api(
-            id ? "products/" + id : "products",
-            Object.fromEntries(f),
-            id ? "PATCH" : "POST",
-            key,
-          )
+      ? async (f, key) => {
+          if (!id) return api("products", Object.fromEntries(f), "POST", key);
+          const changes = Object.fromEntries(
+            [...f].filter(([field, value]) => value !== String(p[field])),
+          );
+          if (!Object.keys(changes).length) throw Error("No changes to save.");
+          if (attempt?.key !== key)
+            attempt = { key, body: { ...changes, expected_version: p.version } };
+          const send = () => api("products/" + id, attempt.body, "PATCH", key);
+          try {
+            return await send();
+          } catch (error) {
+            if (error.status !== 409 || error.field !== "expected_version") throw error;
+            const latest = await api("products/" + id);
+            if (Object.keys(changes).some((field) => latest[field] !== p[field])) throw error;
+            attempt.body.expected_version = latest.version;
+            return send();
+          }
+        }
       : null,
   );
   if (!canEdit())
@@ -497,6 +522,7 @@ async function act(action, button) {
       return $("aside").classList.toggle("open");
     case "logout":
       await api("logout", {});
+      sessions?.postMessage("logout");
       location.hash = "";
       location.reload();
       return;
@@ -607,6 +633,7 @@ async function start() {
       try {
         user = await api("login", Object.fromEntries(new FormData(e.target)));
         csrf = user.csrf;
+        sessions?.postMessage("login");
         warehouses = await api("warehouses");
         shell();
       } catch (err) {

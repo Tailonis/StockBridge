@@ -1,9 +1,10 @@
 """Exercise the shipped UI through Chromium without modifying the development database."""
+import csv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from selenium import webdriver
-from selenium.common.exceptions import StaleElementReferenceException
+from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -25,6 +26,12 @@ def action(name):
 
 def click(name):
     element(action(name)).click()
+    if name.startswith("order:"):
+        expected = "Order SB-" + name.split(":")[1]
+        wait.until(ec.text_to_be_present_in_element((By.CSS_SELECTOR, "dialog[open] .head h2"), expected),
+                   "Order details did not open")
+    elif name.startswith("product:"):
+        element("dialog[open] input[name=price]")
 
 
 def fill(css, value):
@@ -33,8 +40,7 @@ def fill(css, value):
     field.send_keys(value)
 
 
-def select(name, value):
-    scope = "dialog" if elements("dialog[open]") else ".tools"
+def select(scope, name, value):
     Select(element(f'{scope} select[name="{name}"]')).select_by_value(str(value))
 
 
@@ -96,12 +102,12 @@ def logout():
 
 def stock(op, amount, destination=None):
     click("stock")
-    select("op", op)
+    select("dialog[open]", "op", op)
     fill("dialog [name=sku]", "UI-01")
     fill("dialog [name=quantity]", str(amount))
     fill("dialog [name=reason]", "UI acceptance")
     if destination:
-        select("destination", destination)
+        select("dialog[open]", "destination", destination)
     dialog_submit()
 
 
@@ -124,10 +130,10 @@ def create_order(customer, reserve):
 def upload(dry):
     click("upload")
     element("input[type=file]").send_keys(str(Path("tests/Fixtures/mixed.csv").resolve()))
-    select("delimiter", ";")
+    select("dialog[open]", "delimiter", ";")
     element("dialog form button.primary").click()
     wait.until(lambda _: "Invalid header" in element("dialog form").text)
-    select("delimiter", ",")
+    select("dialog[open]", "delimiter", ",")
     if not dry:
         element("[name=dry_run]").click()
     dialog_submit()
@@ -145,15 +151,33 @@ def upload(dry):
     row.find_element(By.CSS_SELECTOR, "a").click()
     name = row.text.split()[0]
     report = Path(downloads, f"errors-{name}.csv")
-    wait.until(lambda _: report.is_file())
-    data = report.read_text()
-    assert "Duplicate SKU" in data and "Invalid condition" in data and "Invalid USD price" in data
+    wait.until(lambda _: report.is_file() and report.read_bytes().count(b"\n") >= 4,
+               "Expected a header and three complete CSV errors")
+    with report.open(encoding="utf-8-sig", newline="") as stream:
+        assert list(csv.reader(stream)) == [
+            ["Row", "Error"], ["4", "Invalid condition"], ["5", "Invalid USD price"], ["6", "Duplicate SKU"]
+        ]
 
 
 def exercise():
+    # Hold detail responses so incorrect assumptions about dialog readiness fail reliably.
+    driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": r"""
+        const fetchDetail = window.fetch.bind(window);
+        window.fetch = async (url, options) => {
+            const response = await fetchDetail(url, options);
+            if (options?.method === "GET" && /^\/ui\/(products|orders)\/\d+$/.test(url))
+                await new Promise(resolve => setTimeout(resolve, 500));
+            return response;
+        };
+    """})
     driver.get("http://127.0.0.1/")
+    icon = driver.find_element(By.CSS_SELECTOR, 'link[rel="icon"]')
+    assert icon.get_attribute("href").endswith("/assets/stockbridge.svg")
+    assert driver.execute_async_script("fetch(arguments[0]).then(r => arguments[1](r.status))", icon.get_attribute("href")) == 200
     login("admin", bad=True)
     login("admin")
+    assert element(".live").text == "Administrator"
+    assert "You can retry failed jobs" in element(".head").text
     print("Authentication and dashboard")
     follow('.summary a[href*="pending"]')
     assert all("pending" in row.text.lower() for row in elements("tbody tr"))
@@ -194,20 +218,69 @@ def exercise():
     for name, value in dict(sku="UI-01", name="Probe <sample>", manufacturer="Vela", model="UI",
                             category="Switches", cost="12", price="19.05", description="Acceptance").items():
         fill(f"dialog [name={name}]", value)
-    select("grade", "Used")
+    select("dialog[open]", "grade", "Used")
     dialog_submit()
     search("UI-01")
     assert "Probe <sample>" in element("tbody").text
     item = element("tbody tr button").get_attribute("data-act")
     click(item)
-    fill("dialog [name=price]", "42.50")
-    select("active", 0)
+    print("Concurrent edits in two product dialogs")
+    original = driver.current_window_handle
+    url = driver.current_url
+    driver.switch_to.new_window("tab")
+    editor = driver.current_window_handle
+    driver.get(url)
+    click(item)
+    fill("dialog [name=price]", "40.00")
     dialog_submit()
-    select("active", 0)
+    driver.switch_to.window(original)
+    fill("dialog [name=description]", "Separate edit")
+    # The editor has version 1. Lose only the server's successful merge against version 2.
+    driver.execute_script("""
+        const send = window.fetch;
+        const attempts = [];
+        window.patchAttempts = attempts;
+        window.fetch = async (url, options) => {
+            const response = await send(url, options);
+            if (options.method === "PATCH") {
+                const saved = await response.clone().json();
+                attempts.push([JSON.parse(options.body).expected_version, response.status, saved.data?.version]);
+                if (attempts.length === 2 && response.ok) throw Error("Response lost");
+            }
+            return response;
+        };
+        window.restoreFetch = () => { window.fetch = send; };
+    """)
+    element("dialog form button.primary").click()
+    wait.until(lambda _: element("dialog .error").text == "Response lost")
+    element("dialog form button.primary").click()
+    wait.until(lambda _: len(driver.execute_script("return window.patchAttempts")) >= 3)
+    assert driver.execute_script("return window.patchAttempts") == [[1, 409, None], [2, 200, 3], [2, 200, 3]]
+    driver.execute_script("window.restoreFetch()")
+    wait.until(lambda _: not elements("dialog[open]"))
+    click(item)
+    assert element("dialog [name=price]").get_property("value") == "40.00"
+    assert element("dialog [name=description]").get_property("value") == "Separate edit"
+    driver.switch_to.window(editor)
+    click(item)
+    fill("dialog [name=price]", "41.00")
+    dialog_submit()
+    driver.close()
+    driver.switch_to.window(original)
+    fill("dialog [name=price]", "39.00")
+    element("dialog form button.primary").click()
+    wait.until(lambda _: "Product changed" in element("dialog .error").text)
+    click("close")
+    click(item)
+    assert element("dialog [name=price]").get_property("value") == "41.00"
+    fill("dialog [name=price]", "42.50")
+    select("dialog[open]", "active", 0)
+    dialog_submit()
+    select(".tools", "active", 0)
     search("UI-01")
     assert "inactive" in element("tbody").text.lower() and "$42.50" in element("tbody").text
     click(item)
-    select("active", 1)
+    select("dialog[open]", "active", 1)
     dialog_submit()
     assert "No records" in element("section").text
 
@@ -216,7 +289,7 @@ def exercise():
     stock("receive", 10)
     stock("adjust", -2)
     stock("transfer", 3, 2)
-    select("warehouse", "Denver")
+    select(".tools", "warehouse", "Denver")
     search("UI-01")
     assert element("tbody tr td:last-child").text == "3"
     click(item)
@@ -229,7 +302,8 @@ def exercise():
     oid = create_order("UI customer", False)
     nav("orders")
     click("order:" + oid)
-    assert len(elements('dialog [data-act^="product:"]')) == 2
+    wait.until(lambda _: len(elements('dialog[open] [data-act^="product:"]')) == 2,
+               "Expected two order items")
     click(item)
     click("close")
     for operation, state in [("reserve", "reserved"), ("confirm", "confirmed"), ("ship", "shipped"),
@@ -289,21 +363,48 @@ def exercise():
             count += 1
         if elements('[name="status"]'):
             status = element("tbody tr .badge").get_attribute("class").split()[1]
-            select("status", status)
+            select(".tools", "status", status)
             search()
             assert elements("tbody tr")
             assert all(status in badge.get_attribute("class").split() for badge in elements("tbody .badge"))
     print(f"Checked {count} sortable columns in both directions")
     logout()
     login("manager")
+    assert element(".live").text == "Inventory manager"
+    assert "Only administrators" in element(".head").text
     nav("jobs")
     assert "Actions" not in element("thead").text
     nav("products")
     click("product")
     click("close")
+    print("Shared session across tabs and viewer permissions")
+    first = driver.current_window_handle
+    driver.switch_to.new_window("tab")
+    driver.get("http://127.0.0.1/")
+    assert element(".live").text == "Inventory manager"
     logout()
+    second = driver.current_window_handle
+    driver.switch_to.window(first)
+    element(".login")
+    driver.switch_to.window(second)
     login("viewer")
+    driver.close()
+    driver.switch_to.window(first)
+    assert element(".live").text == "Viewer · Read only"
+    nav("dashboard")
     assert not elements(action("order"))
+    nav("inventory")
+    assert not elements(action("stock"))
+    nav("marketplaces")
+    assert not elements('[data-act^="marketplaces/"]')
+    nav("imports")
+    assert not elements(action("upload"))
+    nav("orders")
+    assert not elements(action("order"))
+    element("tbody tr button").click()
+    element("dialog[open]")
+    assert not elements('dialog [data-act^="orders/"]')
+    click("close")
     nav("products")
     assert not elements(action("product"))
     element("tbody tr button").click()
@@ -327,7 +428,9 @@ def exercise():
     click("close")
     click("menu")
     logout()
-    errors = [entry for entry in driver.get_log("browser") if entry["source"] in ("javascript", "security")
+    logs = driver.get_log("browser")
+    assert not any("favicon.ico" in entry["message"] for entry in logs)
+    errors = [entry for entry in logs if entry["source"] in ("javascript", "security")
               and entry["level"] == "SEVERE"]
     assert not errors, errors
     print("Browser workflows passed")
@@ -341,4 +444,10 @@ with TemporaryDirectory() as downloads:
     options.add_experimental_option("prefs", {"download.default_directory": downloads})
     with webdriver.Chrome(service=Service("/usr/bin/chromedriver"), options=options) as driver:
         wait = WebDriverWait(driver, 10, poll_frequency=0.10, ignored_exceptions=[StaleElementReferenceException])
-        exercise()
+        try:
+            exercise()
+        except TimeoutException:
+            print("Timed out. Open dialogs:", len(elements("dialog[open]")),
+                  "visible error blocks:", len(elements(".error:not(:empty)")),
+                  "busy forms:", len(elements("form[data-saving]")))
+            raise
