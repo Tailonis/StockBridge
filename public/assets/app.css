@@ -3,7 +3,7 @@
 }
 :root {
   font:
-    14px/1.5 system-ui,
+    14px/1.5 system-ui, "Liberation Sans",
     sans-serif;
   color: #162841;
   background: #f4f7fb;

@@ -286,10 +286,10 @@ async function render() {
   const context = scope ? scope + " · " + link(page, "Clear filter") : "";
   area.innerHTML = "<p>Loading records…</p>";
   const actions = {
-    dashboard: btn("＋ New order", "order"),
-    orders: btn("＋ New order", "order"),
+    dashboard: btn("+ New order", "order"),
+    orders: btn("+ New order", "order"),
     inventory: btn("Move stock", "stock"),
-    products: btn("＋ Add product", "product"),
+    products: btn("+ Add product", "product"),
     imports: btn("Upload CSV", "upload"),
   };
   const descriptions = {
@@ -469,7 +469,7 @@ async function order(id) {
         '</label><datalist id="skus"></datalist><div id="lines" class="grid full">' +
         line() +
         "</div>" +
-        btn("＋ Add item", "add", "link") +
+        btn("+ Add item", "add", "link") +
         '<label>Reserve now<input type="checkbox" name="reserve" checked></label>',
       async (f, key) => {
         const items = await Promise.all(
