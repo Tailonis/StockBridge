@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+composer validate --no-check-publish
+php -l bin/console
+find src tests public database bin docker/mock -name '*.php' -print0 | xargs -0 -n1 php -l
+vendor/bin/php-cs-fixer fix --dry-run --diff --using-cache=no

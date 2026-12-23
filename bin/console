@@ -1,0 +1,89 @@
+<?php
+
+declare(strict_types=1);
+use StockBridge\Application\Imports;
+use StockBridge\Application\Jobs;
+use StockBridge\Application\Orders;
+use StockBridge\Application\Stock;
+use StockBridge\Application\Sync;
+use StockBridge\Infrastructure\Db;
+
+require __DIR__ . '/../vendor/autoload.php';
+$cmd = $argv[1] ?? '';
+if ($cmd === 'csv:generate') {
+    fputcsv(STDOUT, Imports::HEADER, ',', '"', '');
+    for ($i = 1;$i <= 100000;$i++) {
+        fputcsv(STDOUT, ["PERF-$i", "Edge module $i", 'Vela', "X$i", 'Transceivers', 'New', '10G optical', '15.20', '31.90'], ',', '"', '');
+    }
+    exit;
+}
+try {
+    $db = new Db();
+    $jobs = new Jobs($db);
+    if ($cmd === 'test:reset') {
+        if (getenv('APP_ENV') !== 'test' || $db->one('SELECT DATABASE() n')['n'] !== 'stockbridge_test' || ($argv[2] ?? '') !== '--confirm') {
+            throw new RuntimeException('Only isolated test reset allowed with --confirm');
+        }
+        $db->run('SET FOREIGN_KEY_CHECKS=0');
+        foreach ($db->rows('SELECT TABLE_NAME n FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE()') as $table) {
+            if (!preg_match('/^\\w+$/D', $table['n'])) {
+                throw new RuntimeException('Unexpected table');
+            }
+            $db->run('DROP TABLE `' . $table['n'] . '`');
+        }
+        $db->run('SET FOREIGN_KEY_CHECKS=1');
+        $cmd = 'setup';
+    }
+    if (in_array($cmd, ['migrate', 'setup'])) {
+        $db->migrate();
+    }
+    if (in_array($cmd, ['seed', 'setup'])) {
+        (require __DIR__ . '/../database/seeds/demo.php')($db);
+    }
+    switch ($cmd) {
+        case 'setup':
+            if (getenv('APP_ENV') !== 'test') {
+                chown('/srv/imports', 'www-data');
+                touch('/srv/imports/ready');
+            }
+            break;
+        case 'seed':
+        case 'migrate':
+            break;
+        case 'schedule':
+            $jobs->schedule();
+            break;
+        case 'jobs:work':
+            do {
+                $worked = $jobs->work();
+                if (($argv[2] ?? '') === '--once') {
+                    break;
+                }
+                if (!$worked) {
+                    sleep(2);
+                }
+            } while (true);
+            break;
+        case 'jobs:retry':
+            $jobs->retry((int) ($argv[2] ?? 0));
+            break;
+        case 'reservations:expire':
+            echo (new Orders($db))->expire() . " expired\n";
+            break;
+        case 'marketplace:sync':
+            echo (new Sync($db))->run((int) ($argv[2] ?? 1)) . " processed\n";
+            break;
+        case 'inventory:reconcile':
+            $rows = (new Stock($db))->reconcile();
+            echo json_encode($rows) . "\n";
+            exit($rows ? 1 : 0);
+        case 'token':
+            echo (new StockBridge\Http\Auth($db))->token((int) ($argv[2] ?? 1)) . "\n";
+            break;
+        default:
+            throw new RuntimeException('Expected setup, migrate, seed, token, jobs:work, jobs:retry, schedule, marketplace:sync, reservations:expire, csv:generate or inventory:reconcile');
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, $e::class . ' ' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . "\n");
+    exit(1);
+}

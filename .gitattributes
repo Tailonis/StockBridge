@@ -1,0 +1,5 @@
+* text=auto
+bin/* text eol=lf
+docker/** text eol=lf
+*.php text eol=lf
+*.png binary

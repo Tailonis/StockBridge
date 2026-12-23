@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --prefer-dist
+php bin/console setup
+php bin/console inventory:reconcile

@@ -1,0 +1,61 @@
+x-db: &database
+  image: mariadb:11.4
+  command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+  environment: &credentials
+    MARIADB_DATABASE: stockbridge
+    MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    MARIADB_USER: bridge
+    MARIADB_PASSWORD: local-demo-only
+  healthcheck:
+    test: ["CMD","healthcheck.sh","--connect","--innodb_initialized"]
+    interval: 3s
+    timeout: 3s
+    retries: 40
+x-app: &app
+  image: stockbridge-local
+  volumes:
+    - .:/var/www/html
+    - files:/srv/imports
+  depends_on:
+    db: {condition: service_healthy}
+    testdb: {condition: service_healthy}
+    mock: {condition: service_healthy}
+services:
+  db:
+    <<: *database
+    volumes: [data:/var/lib/mysql]
+  testdb:
+    <<: *database
+    environment:
+      <<: *credentials
+      MARIADB_DATABASE: stockbridge_test
+    tmpfs: [/var/lib/mysql]
+  mock:
+    image: php:8.3-cli
+    volumes: ["./docker/mock:/mock:ro"]
+    command: php -S 0.0.0.0:8000 /mock/router.php
+    healthcheck:
+      test: ["CMD","php","-r","exit((int)!@fsockopen('localhost',8000));"]
+      interval: 3s
+      retries: 30
+  app:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    ports: ["127.0.0.1:${APP_PORT:-8187}:80"]
+    healthcheck:
+      test: ["CMD","php","-r","exit((int)!@file_get_contents('http://127.0.0.1/health'));"]
+      interval: 5s
+      retries: 30
+  worker:
+    <<: *app
+    user: www-data
+    command: sh -c 'until test -f vendor/autoload.php && test -f /srv/imports/ready; do sleep 2; done; php bin/console jobs:work'
+    restart: on-failure
+  cron:
+    <<: *app
+    command: sh -c 'until test -f vendor/autoload.php && test -f /srv/imports/ready; do sleep 2; done; exec cron -f'
+volumes:
+  data:
+  files:

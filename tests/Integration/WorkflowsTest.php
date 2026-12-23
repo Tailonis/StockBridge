@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+use StockBridge\Application\Catalog;
+use StockBridge\Application\Idempotency;
+use StockBridge\Application\Imports;
+use StockBridge\Application\Sync;
+use StockBridge\Domain\Problem;
+use StockBridge\Infrastructure\Reports;
+use StockBridge\Infrastructure\Shipping;
+use StockBridge\Infrastructure\Transport;
+
+final class WorkflowsTest extends DatabaseCase
+{
+    public function testPriceSnapshotsAndReturns(): void
+    {
+        $p = $this->product('SNAP');
+        $order = $this->orders->create($this->order($p));
+        $id = $order['id'];
+        (new Catalog($this->db))->save(['price' => '100.00', 'active' => 0], $p);
+        self::assertSame('1.16', $this->orders->get($id)['total']);
+        $this->orders->transition($id, 'confirm');
+        $this->orders->transition($id, 'ship', 'TEST-LABEL');
+        self::assertSame([1, 0, 1], $this->balance($p));
+        $this->orders->transition($id, 'deliver');
+        $this->orders->transition($id, 'return');
+        self::assertSame([5, 0, 5], $this->balance($p));
+        self::assertNotNull($this->db->one("SELECT id FROM audit_logs WHERE action='order.return' AND reference=?", [$id]));
+        $this->expectException(Problem::class);
+        $this->orders->transition($id, 'return');
+    }
+
+    public function testConstraints(): void
+    {
+        $p = $this->product('CHECK');
+        foreach (['UPDATE inventory_balances SET reserved=6 WHERE product_id=?', 'UPDATE inventory_balances SET on_hand=-1 WHERE product_id=?', 'DELETE FROM inventory_movements WHERE product_id=?', 'DELETE FROM products WHERE id=?'] as $sql) {
+            try {
+                $this->db->run($sql, [$p]);
+                self::fail('Constraint bypass');
+            } catch (mysqli_sql_exception $e) {
+                self::assertContains($e->getCode(), [4025, 1644, 1451]);
+            }
+        }
+    }
+
+    public function testExpiryJobAndCrashRecovery(): void
+    {
+        $p = $this->product('EXP');
+        $id = $this->orders->create($this->order($p))['id'];
+        $this->overdue($id);
+        $j = $this->jobs->enqueue('expire');
+        $first = $this->jobs->claim();
+        self::assertSame($j, $first['id']);
+        $this->db->run('UPDATE jobs SET due=NOW()-INTERVAL 1 SECOND WHERE id=?', [$j]);
+        self::assertTrue($this->jobs->work());
+        self::assertSame(['status' => 'completed', 'attempts' => 2], $this->db->one('SELECT status,attempts FROM jobs WHERE id=?', [$j]));
+        self::assertSame('expired', $this->orders->get($id)['status']);
+        self::assertSame([5, 0, 5], $this->balance($p));
+        self::assertSame(0, $this->orders->expire());
+    }
+
+    public function testRetryAfterRollback(): void
+    {
+        $p = $this->product('RETRY');
+        $a = $this->order($p);
+        $service = new Idempotency($this->db);
+        try {
+            $service->execute('client', 'create', 'test', $a, function () use ($a) {
+                $this->orders->create($a);
+
+                throw new Problem('Interrupted');
+            });
+            self::fail();
+        } catch (Problem $e) {
+            self::assertSame('Interrupted', $e->getMessage());
+        }
+        self::assertSame([5, 0, 5], $this->balance($p));
+        $o = $service->execute('client', 'create', 'test', $a, fn () => $this->orders->create($a));
+        self::assertSame($o, $service->execute('client', 'create', 'test', array_reverse($a, true), fn () => self::fail()));
+        self::assertSame([5, 4, 1], $this->balance($p));
+        $this->expectExceptionCode(409);
+        $service->execute('client', 'create', 'test', [], fn () => self::fail());
+    }
+
+    public function testProviderRecovery(): void
+    {
+        foreach (['429', '500', '503'] as $mode) {
+            $h = new Transport($mode);
+            $sync = new Sync($this->db, $h);
+            self::assertSame(2, $sync->run(1));
+            self::assertSame(6, $h->attempts);
+        }
+        self::assertSame(2, $this->db->one("SELECT COUNT(*) n FROM orders WHERE account_id=1 AND external_id LIKE 'DM-%'")['n']);
+        foreach (['invalid', 'partial', 'timeout'] as $mode) {
+            try {
+                (new Sync($this->db, new Transport($mode, 100, 1)))->run(2);
+                self::fail();
+            } catch (Problem $e) {
+                self::assertSame($mode === 'invalid' ? 502 : 503, $e->getCode());
+            }
+        }
+        self::assertNotNull($this->db->one("SELECT id FROM marketplace_sync_runs WHERE status='partial'"));
+        self::assertSame(2, (new Sync($this->db))->run(2));
+        self::assertSame(2, (new Sync($this->db))->run(2, true));
+    }
+
+    public function testLostShippingResponse(): void
+    {
+        $p = $this->product('LABEL');
+        $id = $this->orders->create($this->order($p))['id'];
+        $this->orders->transition($id, 'confirm');
+        $http = new Transport('lost');
+        $shipping = new Shipping($http);
+        $label = $shipping->label($id);
+        self::assertSame(2, $http->attempts);
+        self::assertSame($label, $shipping->label($id));
+        $this->orders->transition($id, 'ship', $label);
+        try {
+            $this->orders->transition($id, 'ship', $label);
+            self::fail();
+        } catch (Problem $e) {
+            self::assertSame(409, $e->getCode());
+        }
+        self::assertSame(1, $this->db->one('SELECT COUNT(*) n FROM shipments WHERE order_id=?', [$id])['n']);
+        self::assertSame([1, 0, 1], $this->balance($p));
+    }
+
+    public function testMixedCsv(): void
+    {
+        foreach ([true, false] as $dry) {
+            $name = bin2hex(random_bytes(16));
+            $path = '/srv/imports/' . $name;
+            copy('tests/Fixtures/mixed.csv', $path);
+            $import = new Imports($this->db);
+            $id = $import->register($name, ',', $dry)['id'];
+            self::assertTrue($this->jobs->work());
+            $import->process($id);
+            self::assertSame(['accepted' => 1, 'rejected' => 3, 'status' => 'completed'], $this->db->one('SELECT accepted,rejected,status FROM import_batches WHERE id=?', [$id]));
+            self::assertSame(3, $this->db->one('SELECT COUNT(*) n FROM import_errors WHERE batch_id=?', [$id])['n']);
+            self::assertSame($dry ? 0 : 1, $this->db->one("SELECT COUNT(*) n FROM products WHERE sku='IM-01'")['n']);
+            unlink($path);
+        }
+    }
+
+    public function testDashboard(): void
+    {
+        $d = (new Reports($this->db))->dashboard();
+        self::assertSame((int) $this->db->one('SELECT SUM(on_hand)-SUM(reserved) q FROM inventory_balances')['q'], (int) $d['metrics']['available']);
+        self::assertSame($this->db->one('SELECT COUNT(*) n FROM products WHERE active=1')['n'], $d['metrics']['products']);
+    }
+
+    public function testEmptyProductIsLowAndSearchable(): void
+    {
+        $reports = new Reports($this->db);
+        $before = $reports->dashboard()['metrics']['low'];
+        $id = $this->product('NO-BALANCE', 0);
+        self::assertSame($before + 1, $reports->dashboard()['metrics']['low']);
+        self::assertSame($id, $reports->bySku('NO-BALANCE')['id']);
+    }
+
+    public function testRetryBudgetAndManualRecovery(): void
+    {
+        $id = $this->jobs->enqueue('csv', 9999999);
+        for ($i = 1;$i <= 3;$i++) {
+            self::assertTrue($this->jobs->work());
+            $job = $this->db->one('SELECT status,attempts FROM jobs WHERE id=?', [$id]);
+            self::assertSame($i, $job['attempts']);
+            self::assertSame($i === 3 ? 'failed' : 'retry', $job['status']);
+            self::assertFalse($this->jobs->work());
+            $this->db->run('UPDATE jobs SET due=NOW() WHERE id=?', [$id]);
+        }
+        $this->jobs->retry($id);
+        self::assertSame(['status' => 'pending', 'attempts' => 0], $this->db->one('SELECT status,attempts FROM jobs WHERE id=?', [$id]));
+        $this->db->run("UPDATE jobs SET status='failed' WHERE id=?", [$id]);
+    }
+}

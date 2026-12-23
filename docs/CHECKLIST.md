@@ -1,0 +1,10 @@
+# Implementation record
+- [x] 0 Discovery. Ubuntu Linux, Docker and Composer detected. Empty project except IDE metadata. Modular PHP monolith with InnoDB order headers, item snapshots, locked balances, reservations and immutable ledger. Available equals on hand less reserved.
+- [x] 1 Foundation. Built PHP image, verified dependencies and repeated migrations on MariaDB 11.4.14. HTTP checks deferred to phase 3.
+- [x] 2 Inventory. Barrier smoke test of two ledger writers returned success and Insufficient stock, final 5 held 4. Full order tests follow.
+- [x] 3 Orders and HTTP. Concurrent order creation reserved once and reconciled. Apache returned 401 without credentials.
+- [x] 4 Providers. TradeHub paginated through a 503 retry. Lost response returned stable label.
+- [x] 5 Jobs and imports. Scheduled work and processed job 5 successfully. CSV exercised in QA.
+- [x] 6 Administration. Signed in and inspected all routes in IDE browser. Also inspected dashboard in a 375px frame.
+- [x] 7 Verification. 24 tests and 352 assertions passed. PHPStan level 5 and uncached style checks clean. Measured CSV dry run and captured query plans.
+- [ ] 8 Documentation

@@ -1,0 +1,6 @@
+sku,name,manufacturer,model,category,grade,description,cost,price
+IM-01,Fiber receiver,Vela,V11,Transceivers,New,"Fiber, single mode",15.00,29.99
+
+IM-02,Switch,Aster,A5,Switches,Broken,test,10,20
+IM-03,Router,Vela,V12,Routers,Used,test,10,-2
+IM-01,Fiber receiver,Vela,V11,Transceivers,New,"Fiber, single mode",15.00,29.99

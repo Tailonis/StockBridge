@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+export APP_ENV=test
+if [ "${1:-}" != Unit ]; then
+ php bin/console test:reset --confirm
+fi
+php -S 127.0.0.1:8011 public/index.php > /tmp/test-http.log 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+sleep 1
+if [ $# -gt 0 ]; then
+ vendor/bin/phpunit --testsuite "$1"
+else
+ vendor/bin/phpunit
+fi

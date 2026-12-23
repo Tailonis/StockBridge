@@ -1,0 +1,1 @@
+* * * * * www-data cd /var/www/html && /usr/local/bin/php bin/console schedule

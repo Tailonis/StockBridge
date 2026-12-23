@@ -1,0 +1,2 @@
+# StockBridge
+Keep this independent fictional demo in English. Work only inside this repository. Use strict PHP 8.3, PSR-12, mysqli and bound values. Keep HTTP outside retryable transactions. Lock orders before balances and sort balance keys. Every stock change needs a ledger entry. Use only the dedicated test database for tests. Run make test analyse lint before handoff. Never publish, commit secrets or remove persistent volumes automatically.
