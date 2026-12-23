@@ -12,7 +12,7 @@ x-db: &database
     timeout: 3s
     retries: 40
 x-app: &app
-  image: stockbridge-local
+  image: ${COMPOSE_PROJECT_NAME:-stockbridge}-local
   volumes:
     - .:/var/www/html
     - files:/srv/imports
