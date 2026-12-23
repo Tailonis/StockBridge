@@ -32,9 +32,16 @@ Admin and manager can write. Job retries require admin. Read access includes the
 
 ## Resource behavior
 
-Successful responses contain `data` and `request_id`. Lists have `data.rows`, `data.page`, `data.total` and `data.sorts`. Choose a returned sort field. Page is one-based. Limit defaults to 15 and caps at 100. Direction defaults to descending. Use `q` for substring search. SQL wildcard characters are supported. Filters are exact. The exceptional `products?sku=NET-0001` returns one product. Product `grade` means condition. Supply money as decimal strings, for example `"19.90"`. Send `{"active":0}` with PATCH to deactivate.
+Successful responses contain `data` and `request_id`. Lists have `data.rows`, `data.page`, `data.total` and `data.sorts`. Choose a returned sort field. Page is one-based. Limit defaults to 15. Values outside 1–100, page numbers outside 1–1,000,000 and directions other than asc or desc return 422. Direction defaults to descending. Use `q` for substring search. SQL wildcard characters are supported. Filters are exact. The exceptional `products?sku=NET-0001` returns one product. Product `grade` means condition. Supply money as decimal strings, for example `"19.90"`. Send `{"active":0}` with PATCH to deactivate.
 
 `inventory/adjust` takes a signed delta. Transfer requires destination warehouse ID. Orders default to pending. Account and external ID must be supplied together. The create response includes price snapshots. Sync and stock enqueue a job and return its ID. Poll jobs and sync for outcomes. Supplying the dry_run form field enables validation regardless of value. Omit it to apply. Download errors from `imports/{id}/errors` as CSV.
+
+## Filtered views and response contracts
+
+- `GET /products?scope=low` includes active products with fewer than ten units available across warehouses, including products without a balance. `GET /jobs?scope=sync&status=failed` selects failed stock pushes and order pulls. These views back the corresponding dashboard links.
+- `GET /jobs` omits worker ownership and schedule keys. `GET /imports` omits internal storage filenames. A missing error-report batch returns a JSON 404. A real batch with no errors returns CSV headers.
+- Use canonical decimal resource IDs without leading zeroes. For marketplace ingestion keep the spelling of the external ID stable. A case-insensitive database match with a differently spelled external ID is rejected as a conflict.
+- `GET /me` returns a numeric token record ID, never the secret. Every successful JSON operation has a typed data schema. The API contract test checks the request and response against [OpenAPI](openapi.yaml), including multipart CSV upload, report content and X-Request-ID. Invalid request cases validate their error responses separately.
 
 ## Retry contract
 
@@ -48,10 +55,10 @@ All JSON POST and PATCH operations require `Idempotency-Key` with 1–100 letter
 | 401 | Missing or invalid credentials |
 | 403 | Role denied or invalid browser CSRF token |
 | 404 | Unknown resource or operation |
-| 405 | Unsupported method after request parsing |
+| 405 | Unsupported HTTP method |
 | 409 | Duplicate SKU, key or order conflict, insufficient units, invalid transition or expired hold |
 | 413 | JSON over limit |
-| 415 | Expected JSON content type |
+| 415 | Expected JSON or multipart form content type |
 | 422 | Field validation, invalid sort, missing reference or rejected upload |
 | 429 | Browser login throttled |
 | 500 | Unexpected failure or file storage error |

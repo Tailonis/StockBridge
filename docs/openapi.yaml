@@ -17,7 +17,43 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Envelope'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    oneOf:
+                    - type: object
+                      required:
+                      - rows
+                      - total
+                      - page
+                      - sorts
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/ProductRecord'
+                        total:
+                          type: integer
+                          minimum: 0
+                        page:
+                          type: integer
+                          minimum: 1
+                        sorts:
+                          type: array
+                          items:
+                            type: string
+                      additionalProperties: false
+                    - $ref: '#/components/schemas/ProductRecord'
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -30,15 +66,18 @@ paths:
       - $ref: '#/components/parameters/category'
       - $ref: '#/components/parameters/active'
       - $ref: '#/components/parameters/sku'
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - low
+      operationId: getProducts
     post:
       summary: Create product
       responses:
         '201':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/SavedProduct'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -49,6 +88,7 @@ paths:
               $ref: '#/components/schemas/Product'
       parameters:
       - $ref: '#/components/parameters/key'
+      operationId: postProducts
   /orders:
     get:
       summary: List orders
@@ -58,7 +98,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/OrderSummary'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -68,15 +131,12 @@ paths:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/status'
+      operationId: getOrders
     post:
       summary: Create order
       responses:
         '201':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -87,6 +147,7 @@ paths:
               $ref: '#/components/schemas/Order'
       parameters:
       - $ref: '#/components/parameters/key'
+      operationId: postOrders
   /inventory:
     get:
       summary: List inventory
@@ -96,7 +157,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/Balance'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -106,6 +190,7 @@ paths:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/warehouse'
+      operationId: getInventory
   /imports:
     get:
       summary: List imports
@@ -115,7 +200,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/Batch'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -125,15 +233,12 @@ paths:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/status'
+      operationId: getImports
     post:
       summary: Queue CSV upload
       responses:
         '201':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/Identity'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -145,7 +250,8 @@ paths:
               properties:
                 file:
                   type: string
-                  format: binary
+                  contentMediaType: text/csv
+                  minLength: 1
                 delimiter:
                   enum:
                   - ','
@@ -156,6 +262,10 @@ paths:
                   description: Presence enables validation only
               required:
               - file
+            encoding:
+              file:
+                contentType: text/csv
+      operationId: postImports
   /marketplaces:
     get:
       summary: List marketplaces
@@ -165,7 +275,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/NamedRecord'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -174,6 +307,7 @@ paths:
       - $ref: '#/components/parameters/dir'
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
+      operationId: getMarketplaces
   /sync:
     get:
       summary: List sync
@@ -183,7 +317,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/SyncRun'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -193,6 +350,7 @@ paths:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/status'
+      operationId: getSync
   /audit-logs:
     get:
       summary: List audit-logs
@@ -202,7 +360,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/AuditEvent'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -211,6 +392,7 @@ paths:
       - $ref: '#/components/parameters/dir'
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
+      operationId: getAuditLogs
   /shipments:
     get:
       summary: List shipments
@@ -220,7 +402,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/Shipment'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -230,6 +435,7 @@ paths:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/status'
+      operationId: getShipments
   /jobs:
     get:
       summary: List jobs
@@ -239,7 +445,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/Job'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -249,6 +478,13 @@ paths:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/status'
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - sync
+      operationId: getJobs
   /movements:
     get:
       summary: List movements
@@ -258,7 +494,30 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    allOf:
+                    - $ref: '#/components/schemas/PageMeta'
+                    - type: object
+                      required:
+                      - rows
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/Movement'
+                    unevaluatedProperties: false
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
@@ -267,18 +526,16 @@ paths:
       - $ref: '#/components/parameters/dir'
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/page'
+      operationId: getMovements
   /dashboard:
     get:
       summary: Read dashboard
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/Dashboard'
         default:
           $ref: '#/components/responses/Failure'
+      operationId: getDashboard
   /warehouses:
     get:
       summary: Read warehouses
@@ -288,44 +545,50 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Envelope'
+                type: object
+                required:
+                - data
+                - request_id
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NamedRecord'
+                  request_id:
+                    type: string
+                    pattern: ^[0-9a-f]{24}$
+                additionalProperties: false
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
+      operationId: getWarehouses
   /me:
     get:
       summary: Read me
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/User'
         default:
           $ref: '#/components/responses/Failure'
+      operationId: getMe
   /products/{id}:
     get:
       summary: Read products/{id}
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/ProductRecord'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
       - $ref: '#/components/parameters/id'
+      operationId: getProductsByid
     patch:
       summary: Update a product
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/SavedProduct'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -337,20 +600,18 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: patchProductsByid
   /orders/{id}:
     get:
       summary: Read orders/{id}
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
       - $ref: '#/components/parameters/id'
+      operationId: getOrdersByid
   /imports/{id}/errors:
     get:
       summary: Read imports/{id}/errors
@@ -361,20 +622,20 @@ paths:
             text/csv:
               schema:
                 type: string
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
         default:
           $ref: '#/components/responses/Failure'
       parameters:
       - $ref: '#/components/parameters/id'
+      operationId: getImportsByidErrors
   /inventory/receive:
     post:
       summary: Receive stock
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/MovementReceipt'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -387,30 +648,31 @@ paths:
                 product_id:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 warehouse_id:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 quantity:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 reason:
                   type: string
+                  maxLength: 255
               required:
               - product_id
               - warehouse_id
               - quantity
       parameters:
       - $ref: '#/components/parameters/key'
+      operationId: postInventoryReceive
   /inventory/adjust:
     post:
       summary: Adjust stock
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/MovementReceipt'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -423,31 +685,33 @@ paths:
                 product_id:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 warehouse_id:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 quantity:
                   type: integer
                   not:
                     const: 0
+                  maximum: 999999999
+                  minimum: -999999999
                 reason:
                   type: string
+                  maxLength: 255
               required:
               - product_id
               - warehouse_id
               - quantity
       parameters:
       - $ref: '#/components/parameters/key'
+      operationId: postInventoryAdjust
   /inventory/transfer:
     post:
       summary: Transfer stock
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/MovementReceipt'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -460,17 +724,22 @@ paths:
                 product_id:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 warehouse_id:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 quantity:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
                 reason:
                   type: string
+                  maxLength: 255
                 destination:
                   type: integer
                   minimum: 1
+                  maximum: 999999999
               required:
               - product_id
               - warehouse_id
@@ -478,16 +747,13 @@ paths:
               - destination
       parameters:
       - $ref: '#/components/parameters/key'
+      operationId: postInventoryTransfer
   /orders/{id}/reserve:
     post:
       summary: Reserve order
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -499,16 +765,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postOrdersByidReserve
   /orders/{id}/confirm:
     post:
       summary: Confirm order
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -520,16 +783,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postOrdersByidConfirm
   /orders/{id}/ship:
     post:
       summary: Ship order
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -541,16 +801,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postOrdersByidShip
   /orders/{id}/cancel:
     post:
       summary: Cancel order
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -562,16 +819,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postOrdersByidCancel
   /orders/{id}/deliver:
     post:
       summary: Deliver order
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -583,16 +837,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postOrdersByidDeliver
   /orders/{id}/return:
     post:
       summary: Return order
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/OrderDetail'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -604,16 +855,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postOrdersByidReturn
   /jobs/{id}/retry:
     post:
       summary: Requeue failed job as administrator
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/Identity'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -625,16 +873,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postJobsByidRetry
   /marketplaces/{id}/sync:
     post:
       summary: Queue order pull
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/Identity'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -646,16 +891,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postMarketplacesByidSync
   /marketplaces/{id}/stock:
     post:
       summary: Queue inventory push
       responses:
         '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Envelope'
+          $ref: '#/components/responses/Identity'
         default:
           $ref: '#/components/responses/Failure'
       requestBody:
@@ -667,6 +909,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/key'
+      operationId: postMarketplacesByidStock
 components:
   securitySchemes:
     bearer:
@@ -681,20 +924,38 @@ components:
           pattern: ^[A-Z0-9][A-Z0-9._-]{0,39}$
         name:
           type: string
+          maxLength: 120
+          minLength: 1
         manufacturer:
           type: string
+          maxLength: 60
+          minLength: 1
         model:
           type: string
+          maxLength: 60
+          minLength: 1
         category:
           type: string
+          maxLength: 60
+          minLength: 1
         description:
           type: string
+          maxLength: 2000
+          minLength: 0
         cost:
-          type: string
-          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          oneOf:
+          - type: string
+            pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          - type: integer
+            minimum: 0
+            maximum: 999999999
         price:
-          type: string
-          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          oneOf:
+          - type: string
+            pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          - type: integer
+            minimum: 0
+            maximum: 999999999
         grade:
           enum:
           - New
@@ -707,6 +968,8 @@ components:
           enum:
           - 0
           - 1
+          - '0'
+          - '1'
       required:
       - sku
       - name
@@ -724,20 +987,38 @@ components:
           pattern: ^[A-Z0-9][A-Z0-9._-]{0,39}$
         name:
           type: string
+          maxLength: 120
+          minLength: 1
         manufacturer:
           type: string
+          maxLength: 60
+          minLength: 1
         model:
           type: string
+          maxLength: 60
+          minLength: 1
         category:
           type: string
+          maxLength: 60
+          minLength: 1
         description:
           type: string
+          maxLength: 2000
+          minLength: 0
         cost:
-          type: string
-          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          oneOf:
+          - type: string
+            pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          - type: integer
+            minimum: 0
+            maximum: 999999999
         price:
-          type: string
-          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          oneOf:
+          - type: string
+            pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+          - type: integer
+            minimum: 0
+            maximum: 999999999
         grade:
           enum:
           - New
@@ -750,21 +1031,29 @@ components:
           enum:
           - 0
           - 1
+          - '0'
+          - '1'
     Order:
       type: object
       properties:
         customer:
           type: string
+          minLength: 1
+          maxLength: 80
         warehouse_id:
           type: integer
           minimum: 1
+          maximum: 999999999
         reserve:
           type: boolean
         account_id:
           type: integer
           minimum: 1
+          maximum: 999999999
         external_id:
           type: string
+          minLength: 1
+          maxLength: 80
         items:
           type: array
           minItems: 1
@@ -775,6 +1064,7 @@ components:
               product_id:
                 type: integer
                 minimum: 1
+                maximum: 999999999
               quantity:
                 type: integer
                 minimum: 1
@@ -786,48 +1076,660 @@ components:
       - customer
       - warehouse_id
       - items
+      dependentRequired:
+        account_id:
+        - external_id
+        external_id:
+        - account_id
     Error:
       type: object
+      required:
+      - request_id
+      - error
       properties:
         request_id:
           type: string
+          pattern: ^[0-9a-f]{24}$
         error:
           type: object
+          required:
+          - field
+          - message
           properties:
             field:
               type: string
             message:
               type: string
-    Envelope:
+          additionalProperties: false
+      additionalProperties: false
+    Identity:
       type: object
-      properties:
-        request_id:
-          type: string
-        data: {}
       required:
-      - request_id
-      - data
-    Page:
-      type: object
+      - id
       properties:
-        request_id:
+        id:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+    MovementReceipt:
+      type: object
+      required:
+      - reference
+      properties:
+        reference:
           type: string
-        data:
-          type: object
-          properties:
-            rows:
-              type: array
-              items:
-                type: object
-            total:
-              type: integer
-            page:
-              type: integer
-              minimum: 1
-            sorts:
-              type: array
-              items:
+          pattern: ^[a-f0-9]{24}$
+      additionalProperties: false
+    User:
+      type: object
+      required:
+      - id
+      - login
+      - role
+      - token
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        login:
+          type: string
+        role:
+          type: string
+          enum:
+          - admin
+          - manager
+          - viewer
+        token:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+    NamedRecord:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+      additionalProperties: false
+    SavedProduct:
+      type: object
+      required:
+      - id
+      - sku
+      - name
+      - manufacturer
+      - model
+      - category
+      - description
+      - grade
+      - active
+      - cost
+      - price
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        sku:
+          type: string
+        name:
+          type: string
+        manufacturer:
+          type: string
+        model:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        grade:
+          type: string
+          enum:
+          - New
+          - Refurbished
+          - Used
+        active:
+          type: integer
+          enum:
+          - 0
+          - 1
+        cost:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+        price:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+      additionalProperties: false
+    ProductRecord:
+      type: object
+      required:
+      - id
+      - sku
+      - name
+      - manufacturer
+      - model
+      - category
+      - description
+      - grade
+      - active
+      - cost
+      - price
+      - currency
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        sku:
+          type: string
+        name:
+          type: string
+        manufacturer:
+          type: string
+        model:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        grade:
+          type: string
+          enum:
+          - New
+          - Refurbished
+          - Used
+        active:
+          type: integer
+          enum:
+          - 0
+          - 1
+        cost:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+        price:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+        currency:
+          type: string
+          enum:
+          - USD
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      additionalProperties: false
+    Balance:
+      type: object
+      required:
+      - product_id
+      - warehouse_id
+      - on_hand
+      - reserved
+      - available
+      - sku
+      - name
+      - warehouse
+      properties:
+        product_id:
+          type: integer
+          minimum: 1
+        warehouse_id:
+          type: integer
+          minimum: 1
+        on_hand:
+          type: integer
+          minimum: 0
+        reserved:
+          type: integer
+          minimum: 0
+        available:
+          type: integer
+          minimum: 0
+        sku:
+          type: string
+        name:
+          type: string
+        warehouse:
+          type: string
+      additionalProperties: false
+    Movement:
+      type: object
+      required:
+      - id
+      - product_id
+      - warehouse_id
+      - physical_delta
+      - held_delta
+      - reason
+      - operation
+      - actor
+      - reference
+      - created_at
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        product_id:
+          type: integer
+          minimum: 1
+        warehouse_id:
+          type: integer
+          minimum: 1
+        physical_delta:
+          type: integer
+        held_delta:
+          type: integer
+        reason:
+          type:
+          - string
+          - 'null'
+        operation:
+          type: string
+        actor:
+          type: string
+        reference:
+          type: string
+        created_at:
+          type: string
+      additionalProperties: false
+    Shipment:
+      type: object
+      required:
+      - order_id
+      - tracking
+      - status
+      properties:
+        order_id:
+          type: integer
+          minimum: 1
+        tracking:
+          type: string
+        status:
+          type: string
+          enum:
+          - in_transit
+          - delivered
+      additionalProperties: false
+    AuditEvent:
+      type: object
+      required:
+      - id
+      - actor
+      - action
+      - reference
+      - created_at
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        actor:
+          type: string
+        action:
+          type: string
+        reference:
+          type: string
+        created_at:
+          type: string
+      additionalProperties: false
+    Job:
+      type: object
+      required:
+      - id
+      - type
+      - argument
+      - attempts
+      - due
+      - error
+      - status
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+        argument:
+          type:
+          - integer
+          - 'null'
+        attempts:
+          type: integer
+          minimum: 0
+        due:
+          type: string
+        error:
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+          - retry
+      additionalProperties: false
+    SyncRun:
+      type: object
+      required:
+      - id
+      - account_id
+      - detail
+      - status
+      - created_at
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        account_id:
+          type: integer
+          minimum: 1
+        detail:
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+          enum:
+          - processing
+          - completed
+          - failed
+          - partial
+        created_at:
+          type: string
+      additionalProperties: false
+    Batch:
+      type: object
+      required:
+      - id
+      - delimiter
+      - dry_run
+      - accepted
+      - rejected
+      - last_row
+      - created_at
+      - status
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        delimiter:
+          type: string
+        dry_run:
+          type: integer
+          enum:
+          - 0
+          - 1
+        accepted:
+          type: integer
+          minimum: 0
+        rejected:
+          type: integer
+          minimum: 0
+        last_row:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+      additionalProperties: false
+    OrderSummary:
+      type: object
+      required:
+      - id
+      - account_id
+      - external_id
+      - customer
+      - warehouse_id
+      - total
+      - status
+      - expires_at
+      - created_at
+      - updated_at
+      - channel
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        account_id:
+          type:
+          - integer
+          - 'null'
+        external_id:
+          type:
+          - string
+          - 'null'
+        customer:
+          type: string
+        warehouse_id:
+          type: integer
+          minimum: 1
+        total:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+        status:
+          type: string
+          enum:
+          - pending
+          - reserved
+          - confirmed
+          - shipped
+          - delivered
+          - cancelled
+          - expired
+          - returned
+        expires_at:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+        updated_at:
+          type: string
+        channel:
+          type: string
+      additionalProperties: false
+    OrderDetail:
+      type: object
+      required:
+      - id
+      - account_id
+      - external_id
+      - customer
+      - warehouse_id
+      - total
+      - status
+      - expires_at
+      - created_at
+      - updated_at
+      - tracking
+      - items
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        account_id:
+          type:
+          - integer
+          - 'null'
+        external_id:
+          type:
+          - string
+          - 'null'
+        customer:
+          type: string
+        warehouse_id:
+          type: integer
+          minimum: 1
+        total:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+        status:
+          type: string
+          enum:
+          - pending
+          - reserved
+          - confirmed
+          - shipped
+          - delivered
+          - cancelled
+          - expired
+          - returned
+        expires_at:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+        updated_at:
+          type: string
+        tracking:
+          type:
+          - string
+          - 'null'
+        items:
+          type: array
+          items:
+            type: object
+            required:
+            - order_id
+            - product_id
+            - quantity
+            - price
+            properties:
+              order_id:
+                type: integer
+                minimum: 1
+              product_id:
+                type: integer
+                minimum: 1
+              quantity:
+                type: integer
+                minimum: 1
+              price:
                 type: string
+                pattern: ^[0-9]+\.[0-9]{2}$
+            additionalProperties: false
+      additionalProperties: false
+    Dashboard:
+      type: object
+      required:
+      - metrics
+      - orders
+      - sync
+      - low
+      - chart
+      properties:
+        metrics:
+          type: object
+          required:
+          - products
+          - pending
+          - failures
+          - low
+          - available
+          - reserved
+          - valuation
+          properties:
+            products:
+              type: integer
+              minimum: 0
+            pending:
+              type: integer
+              minimum: 0
+            failures:
+              type: integer
+              minimum: 0
+            low:
+              type: integer
+              minimum: 0
+            available:
+              oneOf:
+              - type: string
+                pattern: ^[0-9]+$
+              - type: integer
+                minimum: 0
+            reserved:
+              oneOf:
+              - type: string
+                pattern: ^[0-9]+$
+              - type: integer
+                minimum: 0
+            valuation:
+              type: string
+              pattern: ^[0-9]+\.[0-9]{2}$
+          additionalProperties: false
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderSummary'
+        sync:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncRun'
+        low:
+          type: array
+          items:
+            type: object
+            required:
+            - sku
+            - name
+            - available
+            properties:
+              sku:
+                type: string
+              name:
+                type: string
+              available:
+                type: string
+                pattern: ^[0-9]+$
+            additionalProperties: false
+        chart:
+          type: array
+          items:
+            type: object
+            required:
+            - day
+            - inbound
+            - outbound
+            properties:
+              day:
+                type: string
+              inbound:
+                type: string
+                pattern: ^[0-9]+$
+              outbound:
+                type: string
+                pattern: ^[0-9]+$
+            additionalProperties: false
+      additionalProperties: false
+    PageMeta:
+      type: object
+      required:
+      - total
+      - page
+      - sorts
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        sorts:
+          type: array
+          items:
+            type: string
   parameters:
     id:
       name: id
@@ -849,6 +1751,7 @@ components:
       required: false
       schema:
         type: string
+        maxLength: 150
     sort:
       name: sort
       in: query
@@ -878,6 +1781,7 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 1000000
     status:
       name: status
       in: query
@@ -890,12 +1794,19 @@ components:
       required: false
       schema:
         type: string
+        enum:
+        - Used
+        - New
+        - Refurbished
     active:
       name: active
       in: query
       required: false
       schema:
         type: string
+        enum:
+        - '0'
+        - '1'
     category:
       name: category
       in: query
@@ -923,3 +1834,148 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+      headers:
+        X-Request-ID:
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{24}$
+    SavedProduct:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/SavedProduct'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+    OrderDetail:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/OrderDetail'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+    Identity:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/Identity'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+    Dashboard:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/Dashboard'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+    User:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/User'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+    ProductRecord:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/ProductRecord'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+    MovementReceipt:
+      description: Success
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - data
+            - request_id
+            properties:
+              data:
+                $ref: '#/components/schemas/MovementReceipt'
+              request_id:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+            additionalProperties: false
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+  headers:
+    RequestID:
+      required: true
+      schema:
+        type: string
+        pattern: ^[0-9a-f]{24}$
