@@ -39,6 +39,18 @@ if ($path === '/tracking') {
     echo '{"status":"delivered"}';
     exit;
 }
+if ($path === '/demo/orders' && in_array($mode, ['ack-declined', 'ack-replay'], true)) {
+    echo json_encode(['orders' => [
+        ['number' => 'ACK-1', 'sku' => 'ACK-ITEM', 'units' => 1, 'state' => 'paid'],
+        ['number' => 'ACK-2', 'sku' => 'ACK-ITEM', 'units' => 1, 'state' => 'paid'],
+    ], 'more' => false]);
+    exit;
+}
+if ($path === '/demo/orders' && in_array($mode, ['pending', 'pull-cancel'], true)) {
+    $ref = $mode === 'pending' ? 'paid-pending' : 'pull-cancel';
+    echo json_encode(['orders' => [['number' => $ref, 'sku' => strtoupper($ref), 'units' => 2, 'state' => 'paid']], 'more' => false]);
+    exit;
+}
 $page = (int) ($_GET['page'] ?? 1);
 $sku = $mode === 'partial' && $page === 2 ? 'UNKNOWN' : sprintf('NET-%04d', $page + 10);
 if (str_ends_with($path, '/orders')) {
@@ -48,7 +60,7 @@ if (str_ends_with($path, '/orders')) {
     exit;
 }
 if (str_ends_with($path, '/inventory') || str_ends_with($path, '/status')) {
-    if ($mode === 'declined') {
+    if (in_array($mode, ['declined', 'ack-declined'], true)) {
         echo '{"ok":false}';
         exit;
     }

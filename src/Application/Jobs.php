@@ -87,21 +87,26 @@ final class Jobs
                 'refresh' => (new Shipping())->refresh($this->db),
                 'csv' => (new Imports($this->db))->process($arg),
                 'reconcile' => (new Stock($this->db))->reconcile() ? throw new Problem('Inventory drift detected') : true,
-                'sync','stock' => (new Sync($this->db))->run($arg, $j['type'] === 'stock'),
+                'sync','stock' => (new Sync($this->db))->run($arg, stock: $j['type'] === 'stock'),
                 default => throw new Problem('Unknown job')
             };
         } catch (\Throwable $e) {
             $status = $j['attempts'] >= 3 ? 'failed' : 'retry';
             $error = $e instanceof Problem ? $e->getMessage() : $e::class;
         }
-        $this->db->tx(function () use ($status, $error, $j) {
+        $finished = $this->db->tx(function () use ($status, $error, $j): bool {
             $delay = $status === 'retry' ? 10 ** $j['attempts'] : 0;
             $this->db->run('UPDATE jobs SET status=?,owner=NULL,error=?,due=TIMESTAMPADD(SECOND,?,NOW()) WHERE id=? AND owner=?', [$status, $error, $delay, $j['id'], $j['owner']]);
-            if ($status === 'failed' && $j['type'] === 'csv' && $this->db->conn->affected_rows) {
+            if ($this->db->conn->affected_rows !== 1) {
+                return false;
+            }
+            if ($status === 'failed' && $j['type'] === 'csv') {
                 $this->db->run("UPDATE import_batches SET status='failed' WHERE id=? AND status<>'completed'", [$j['argument']]);
             }
+
+            return true;
         });
-        error_log((string) json_encode(['job' => $j['id'], 'attempt' => $j['attempts'], 'status' => $status, 'error' => $error]));
+        error_log((string) json_encode(['job' => $j['id'], 'attempt' => $j['attempts'], 'status' => $finished ? $status : 'lease_lost', 'error' => $error]));
 
         return true;
     }

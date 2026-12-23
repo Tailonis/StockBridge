@@ -32,7 +32,11 @@ final class Sync
         $client = $this->client($name);
         $run = $this->db->run("INSERT INTO marketplace_sync_runs(account_id,status) VALUES(?,'processing')", [$id]);
         $n = 0;
-        $failed = 0;
+        $local = 0;
+        $reserved = 0;
+        $rejected = 0;
+        $ackFailed = 0;
+        $issues = [];
         try {
             if (!$client->healthy()) {
                 throw new Problem('Unavailable', 503);
@@ -43,17 +47,35 @@ final class Sync
                 $client->inventory($payload);
                 $n = count($payload);
             } else {
+                $orders = new Orders($this->db);
                 foreach ($client->orders() as [$ref,$sku,$qty]) {
                     try {
                         $product = $this->db->one('SELECT id FROM products WHERE sku=?', [$sku]) ?? throw new Problem('Unmapped SKU');
-                        $order = (new Orders($this->db))->create(['customer' => $name . ' buyer', 'warehouse_id' => 1, 'account_id' => $id, 'external_id' => $ref, 'items' => [['product_id' => $product['id'], 'quantity' => $qty]], 'reserve' => true]);
+                        $order = $orders->create([
+                            'customer' => $name . ' buyer',
+                            'warehouse_id' => 1,
+                            'account_id' => $id,
+                            'external_id' => $ref,
+                            'items' => [['product_id' => $product['id'], 'quantity' => $qty]],
+                            'reserve' => true,
+                        ]);
+                    } catch (Problem $e) {
+                        $rejected++;
+                        $this->recordIssue($issues, 'local', $ref, $e);
+                        continue;
+                    }
+
+                    $local++;
+                    $reserved += (int) ($order['status'] === 'reserved');
+                    try {
                         $client->status($ref, $order['status']);
                         $n++;
                     } catch (Problem $e) {
-                        $failed++;
+                        $ackFailed++;
+                        $this->recordIssue($issues, 'ACK', $ref, $e);
                     }
                 }
-                if ($failed) {
+                if ($rejected || $ackFailed) {
                     throw new Problem('Some orders failed', 503);
                 }
             }
@@ -65,8 +87,21 @@ final class Sync
 
             throw $e;
         } finally {
-            $this->db->run('UPDATE marketplace_sync_runs SET status=?,detail=? WHERE id=?', [$result, "$n processed, $failed rejected", $run]);
+            $detail = $stock ? "$n stock updates" : "$local local ($reserved reserved), $rejected rejected, $n ACK confirmed, $ackFailed ACK failed";
+            if ($issues) {
+                $detail .= ' • ' . implode(' • ', $issues);
+            }
+            $this->db->run('UPDATE marketplace_sync_runs SET status=?,detail=? WHERE id=?', [$result, mb_substr($detail, 0, 255), $run]);
             $this->db->audit('sync.' . $result, $run);
+        }
+    }
+
+    private function recordIssue(array &$issues, string $stage, string $ref, Problem $error): void
+    {
+        // Keep counters for the full run and a bounded sample for the operator.
+        if (count($issues) < 3) {
+            $safe = preg_replace('~[^A-Za-z0-9._:/-]~', '_', substr($ref, 0, 32));
+            $issues[] = "$stage $safe " . mb_substr($error->getMessage(), 0, 40);
         }
     }
 }

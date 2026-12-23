@@ -52,6 +52,11 @@ final class Orders
                     throw new Problem('External order conflict', 409);
                 }
 
+                // The upsert holds the order lock until the reservation also commits.
+                if ($existing['status'] === 'pending' && ($a['reserve'] ?? false)) {
+                    return $this->transition($id, 'reserve');
+                }
+
                 return $existing;
             }
             foreach ($lines as $p => $q) {
