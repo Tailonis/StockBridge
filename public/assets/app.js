@@ -80,7 +80,7 @@ function notify(msg) {
 const badge = (s) =>
   `<span class="badge ${esc(s)}">${esc(String(s).replaceAll("_", " "))}</span>`;
 const btn = (text, action, cl = "primary") =>
-  `<button class="${cl}" data-act="${action}">${text}</button>`;
+  `<button type="button" class="${cl}" data-act="${action}">${text}</button>`;
 const link = (path, label) => `<a href="#${path}">${label}</a>`;
 const number = (n) => Number(n).toLocaleString("en-US");
 const money = (n) => "$" + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -192,9 +192,9 @@ function dashboard(d) {
         `<article><div class="title"><span class="symbol">${icon(i)}</span>${l}</div><strong>${v}</strong></article>`,
     )
     .join("")}</div>
- <div class="summary">${link("orders?status=pending", `Pending orders <b>${m.pending}</b>`)}${link("jobs?status=failed", `Failed sync jobs <b>${m.failures}</b>`)}</div>
+ <div class="summary">${link("orders?status=pending", `Pending orders <b>${m.pending}</b>`)}${link("jobs?status=failed&scope=sync", `Failed sync jobs <b>${m.failures}</b>`)}</div>
  <div class="split">${panel("Inventory movement", "movements", chart(d.chart), '<div class="legend"><span>Inbound</span><span>Outbound</span> · 14 days</div>')}
- ${panel("Low stock · " + m.low, "inventory?sort=available&dir=asc", d.low.map((r) => `<div class="row alert"><div>${esc(r.sku)}<small>${esc(r.name)}</small></div><span class="badge low">${r.available} left</span></div>`).join("") || '<p class="pad">No alerts</p>')}</div>
+ ${panel("Low stock · " + m.low, "products?scope=low", d.low.map((r) => `<div class="row alert"><div>${esc(r.sku)}<small>${esc(r.name)}</small></div><span class="badge low">${r.available} left</span></div>`).join("") || '<p class="pad">No alerts</p>')}</div>
  <div class="split">${panel("Recent orders", "orders", table("orders", d.orders))}${panel("Sync activity", "sync", table("sync", d.sync))}</div>`;
 }
 function shell() {
@@ -247,8 +247,9 @@ function filter() {
     : "";
 }
 function navigate(change) {
-  location.hash =
-    page + "?" + new URLSearchParams({ ...params, page: 1, ...change });
+  const hash = "#" + page + "?" + new URLSearchParams({ ...params, page: 1, ...change });
+  if (location.hash === hash) return render();
+  location.hash = hash;
 }
 async function render() {
   const seq = ++version;
@@ -270,6 +271,8 @@ async function render() {
       ),
     );
   const area = $("section");
+  const scope = params.scope === "low" ? "Low stock" : params.scope === "sync" ? "Sync jobs" : "";
+  const context = scope ? scope + " · " + link(page, "Clear filter") : "";
   area.innerHTML = "<p>Loading records…</p>";
   const actions = {
     dashboard: btn("＋ New order", "order"),
@@ -284,7 +287,7 @@ async function render() {
     marketplaces: "Manage orders and stock for connected demo channels.",
     jobs: "Scheduled work, attempts and recovery.",
   };
-  const head = `<div class="head"><div><h1>${names[page]}</h1><p>${descriptions[page] || ""}</p></div><div class="title">${page === "inventory" ? link("movements", "Movement log") : page === "marketplaces" ? link("sync", "Sync history") : ""}${canEdit() ? actions[page] || "" : ""}</div></div>`;
+  const head = `<div class="head"><div><h1>${names[page]}</h1><p>${context || descriptions[page] || ""}</p></div><div class="title">${page === "inventory" ? link("movements", "Movement log") : page === "marketplaces" ? link("sync", "Sync history") : ""}${canEdit() ? actions[page] || "" : ""}</div></div>`;
   try {
     if (page === "settings") {
       area.innerHTML =
@@ -309,6 +312,7 @@ async function render() {
       navigate(Object.fromEntries(new FormData(e.target)));
     };
   } catch (e) {
+    if (seq !== version) return;
     area.innerHTML =
       head +
       '<p class="error">' +
@@ -333,23 +337,28 @@ function dialog(title, html, submit, save = "Save") {
   form.oninput = () => (key = crypto.randomUUID());
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (!submit) return;
+    if (!submit || form.dataset.saving) return;
+    form.dataset.saving = "true";
     const b = form.querySelector("button.primary");
     b.disabled = true;
     try {
       await submit(new FormData(form), key);
+      if (!form.isConnected || !modal.open) return;
       modal.close();
       notify("Saved successfully");
       render();
     } catch (err) {
-      $("dialog .error").textContent = err.message;
+      form.querySelector(".error").textContent = err.message;
     } finally {
+      delete form.dataset.saving;
       b.disabled = false;
     }
   };
 }
 async function product(id) {
+  const seq = version;
   const p = id ? await api("products/" + id) : {};
+  if (seq !== version) return;
   const html =
     ["sku", "name", "manufacturer", "model", "category"]
       .map((k) => field(k, labels[k] || k[0].toUpperCase() + k.slice(1), p[k]))
@@ -398,11 +407,12 @@ async function product(id) {
 async function lookup() {
   let i = 0;
   const input = modal.querySelector("input[list]");
+  const list = $("#skus");
   const search = async (text) => {
     const n = ++i;
     const data = await api("products?limit=50&q=" + encodeURIComponent(text));
-    if (i === n)
-      $("#skus").innerHTML = data.rows
+    if (i === n && list.isConnected)
+      list.innerHTML = data.rows
         .map((r) => `<option value="${esc(r.sku)}">${esc(r.name)}</option>`)
         .join("");
   };
@@ -462,7 +472,9 @@ async function order(id) {
     await lookup();
     return;
   }
+  const seq = version;
   const o = await api("orders/" + id);
+  if (seq !== version) return;
   const actions =
     {
       pending: ["reserve", "cancel"],
@@ -473,12 +485,12 @@ async function order(id) {
     }[o.status] || [];
   dialog(
     "Order SB-" + id,
-    `<div>${esc(o.customer)}</div><div>${badge(o.status)}</div><p class="full">${esc(warehouses.find((w) => w.id === o.warehouse_id)?.name)} · ${esc(o.external_id || "Direct")} ${o.expires_at ? "· Expires " + esc(o.expires_at) + " UTC" : ""}${esc(o.tracking)}</p>
+    `<div>${esc(o.customer)}</div><div>${badge(o.status)}</div><p class="full">${esc(warehouses.find((w) => w.id === o.warehouse_id)?.name)} · ${esc(o.external_id || "Direct")} ${o.expires_at ? "· Expires " + esc(o.expires_at) + " UTC" : ""}${o.tracking ? " · " + esc(o.tracking) : ""}</p>
  ${o.items.map((r) => `<div>${btn("Product #" + r.product_id, "product:" + r.product_id, "link")}</div><div>${r.quantity} × ${money(r.price)}</div>`).join("")}<h2 class="full">Total ${money(o.total)}</h2>
  ${canEdit() ? actions.map((a) => btn(a[0].toUpperCase() + a.slice(1), "orders/" + id + "/" + a, a === "cancel" ? "" : "primary")).join("") : ""}`,
   );
 }
-async function act(action) {
+async function act(action, button) {
   const [k, id] = action.split(":");
   switch (k) {
     case "menu":
@@ -504,7 +516,10 @@ async function act(action) {
     case "order":
       return order(id);
     case "add":
-      $("#lines").insertAdjacentHTML("beforeend", line());
+      $("#lines").insertAdjacentHTML("beforeend", '<div class="full grid">' + line() + btn("Remove item", "remove", "link") + "</div>");
+      return;
+    case "remove":
+      button.parentElement.remove();
       return;
     case "stock":
       dialog(
@@ -561,6 +576,7 @@ async function act(action) {
   }
 }
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("nav a")) $("aside").classList.remove("open");
   const b = e.target.closest("[data-act]");
   if (!b) {
     if (!e.target.closest("aside")) $("aside")?.classList.remove("open");
@@ -569,7 +585,7 @@ document.addEventListener("click", async (e) => {
   e.preventDefault();
   b.disabled = true;
   try {
-    await act(b.dataset.act);
+    await act(b.dataset.act, b);
   } catch (err) {
     if (modal.open) $("dialog .error").textContent = err.message;
     else notify(err.message);
