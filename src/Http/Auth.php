@@ -59,10 +59,12 @@ final class Auth
 
     public function token(int $id): string
     {
-        $t = bin2hex(random_bytes(32));
-        $this->db->run('INSERT INTO api_tokens(user_id,digest) VALUES(?,?)', [$id, hash('sha256', $t)]);
-        $this->db->audit('token.created', $id);
+        return $this->db->tx(function () use ($id): string {
+            $token = bin2hex(random_bytes(32));
+            $this->db->run('INSERT INTO api_tokens(user_id,digest) VALUES(?,?)', [$id, hash('sha256', $token)]);
+            $this->db->audit('token.created', $id);
 
-        return $t;
+            return $token;
+        });
     }
 }

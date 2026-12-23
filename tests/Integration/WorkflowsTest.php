@@ -6,12 +6,63 @@ use StockBridge\Application\Idempotency;
 use StockBridge\Application\Imports;
 use StockBridge\Application\Sync;
 use StockBridge\Domain\Problem;
+use StockBridge\Http\Controller;
+use StockBridge\Infrastructure\Db;
 use StockBridge\Infrastructure\Reports;
 use StockBridge\Infrastructure\Shipping;
 use StockBridge\Infrastructure\Transport;
 
 final class WorkflowsTest extends DatabaseCase
 {
+    public function testInvalidKeyNeverRequestsShippingLabel(): void
+    {
+        $p = $this->product('LABEL-KEY');
+        $id = $this->orders->create($this->order($p))['id'];
+        $this->orders->transition($id, 'confirm');
+        $http = new Transport();
+        $controller = new Controller($this->db, new Shipping($http));
+        $ship = fn () => $controller->dispatch('POST', "orders/$id/ship", [], ['role' => 'admin'], 'session-test');
+        self::assertTrue(Idempotency::validKey('k'));
+        $previous = $_SERVER;
+        try {
+            foreach (['', str_repeat('k', 101), 'invalid/key'] as $key) {
+                $_SERVER['HTTP_IDEMPOTENCY_KEY'] = $key;
+                try {
+                    $ship();
+                    self::fail('Expected invalid key');
+                } catch (Problem $e) {
+                    self::assertSame(400, $e->getCode());
+                }
+                self::assertSame(0, $http->attempts);
+                self::assertSame('confirmed', $this->orders->get($id)['status']);
+            }
+            $_SERVER['HTTP_IDEMPOTENCY_KEY'] = str_repeat('k', 100);
+            self::assertSame('shipped', $ship()['status']);
+            self::assertSame(1, $http->attempts);
+        } finally {
+            $_SERVER = $previous;
+        }
+    }
+
+    public function testTokenIssuanceRollsBackOnAuditFailure(): void
+    {
+        $auth = new StockBridge\Http\Auth($this->db);
+        $counts = fn () => array_values($this->db->one("SELECT COUNT(*) tokens,(SELECT COUNT(*) FROM audit_logs WHERE action='token.created') events FROM api_tokens"));
+        [$tokens, $events] = $counts();
+        $this->db->actor = str_repeat('x', 61);
+        try {
+            $auth->token(1);
+            self::fail('Audit actor exceeds the database limit');
+        } catch (mysqli_sql_exception $e) {
+            self::assertSame(1406, $e->getCode());
+        } finally {
+            $this->db->actor = 'system';
+        }
+        self::assertSame([$tokens, $events], $counts());
+        $auth->token(1);
+        self::assertSame([$tokens + 1, $events + 1], $counts());
+    }
+
     public function testPriceSnapshotsAndReturns(): void
     {
         $p = $this->product('SNAP');
@@ -82,6 +133,78 @@ final class WorkflowsTest extends DatabaseCase
         $service->execute('client', 'create', 'test', [], fn () => self::fail());
     }
 
+    public function testPaidPullReservesPendingOrderExactlyOnce(): void
+    {
+        $p = $this->product('PAID-PENDING', 1);
+        $order = $this->orders->create([
+            'customer' => 'DemoMarket buyer', 'warehouse_id' => 1,
+            'account_id' => 1, 'external_id' => 'paid-pending',
+            'items' => [['product_id' => $p, 'quantity' => 2]],
+        ]);
+        self::assertSame('pending', $order['status']);
+        $sync = new Sync($this->db, new Transport('pending'));
+        try {
+            $sync->run(1);
+            self::fail('A paid order with insufficient stock needs attention');
+        } catch (Problem $e) {
+            self::assertSame(503, $e->getCode());
+        }
+        $run = $this->db->one('SELECT status,detail FROM marketplace_sync_runs ORDER BY id DESC LIMIT 1');
+        self::assertSame('failed', $run['status']);
+        self::assertStringContainsString('local paid-pending Insufficient stock', $run['detail']);
+        self::assertSame('pending', $this->orders->get($order['id'])['status']);
+        self::assertSame([1, 0, 1], $this->balance($p));
+        $this->stock->change('receive', ['product_id' => $p, 'warehouse_id' => 1, 'quantity' => 4]);
+        for ($i = 0; $i < 3; $i++) {
+            self::assertSame(1, $sync->run(1));
+            self::assertSame('reserved', $this->orders->get($order['id'])['status']);
+            self::assertSame([5, 2, 3], $this->balance($p));
+            self::assertSame(1, $this->db->one("SELECT COUNT(*) n FROM stock_reservations WHERE order_id=? AND status='active'", [$order['id']])['n']);
+            self::assertSame(1, $this->db->one("SELECT COUNT(*) n FROM inventory_movements WHERE product_id=? AND operation='reserve'", [$p])['n']);
+        }
+    }
+
+    public function testExternalReservationRefusesShortageAndNeverReopensCancellation(): void
+    {
+        $p = $this->product('SHORT-PENDING', 1);
+        $payload = ['reserve' => false, 'account_id' => 1, 'external_id' => 'short-pending'] + $this->order($p, 2);
+        $id = $this->orders->create($payload)['id'];
+        $payload['reserve'] = true;
+        try {
+            $this->orders->create($payload);
+            self::fail('Expected insufficient stock');
+        } catch (Problem $e) {
+            self::assertSame('Insufficient stock', $e->getMessage());
+        }
+        self::assertSame('pending', $this->orders->get($id)['status']);
+        $this->orders->transition($id, 'cancel');
+        self::assertSame('cancelled', $this->orders->create($payload)['status']);
+        self::assertSame([1, 0, 1], $this->balance($p));
+        self::assertNull($this->db->one('SELECT order_id FROM stock_reservations WHERE order_id=?', [$id]));
+    }
+
+    public function testFailedAcknowledgementReportsLocalEffects(): void
+    {
+        $p = $this->product('ACK-ITEM');
+        try {
+            (new Sync($this->db, new Transport('ack-declined')))->run(1);
+            self::fail('Expected status failure');
+        } catch (Problem $e) {
+            self::assertSame(503, $e->getCode());
+        }
+        $run = $this->db->one('SELECT status,detail FROM marketplace_sync_runs ORDER BY id DESC LIMIT 1');
+        self::assertSame('failed', $run['status']);
+        foreach (['2 local (2 reserved)', '2 ACK failed', 'ACK-1', 'ACK-2'] as $part) {
+            self::assertStringContainsString($part, $run['detail']);
+        }
+        self::assertSame([5, 2, 3], $this->balance($p));
+        $sync = new Sync($this->db, new Transport('ack-replay'));
+        self::assertSame(2, $sync->run(1));
+        self::assertSame(2, $sync->run(1));
+        self::assertSame(2, $this->db->one("SELECT COUNT(*) n FROM stock_reservations WHERE product_id=? AND status='active'", [$p])['n']);
+        self::assertSame(2, $this->db->one("SELECT COUNT(*) n FROM inventory_movements WHERE product_id=? AND operation='reserve'", [$p])['n']);
+    }
+
     public function testProviderRecovery(): void
     {
         foreach (['429', '500', '503'] as $mode) {
@@ -101,7 +224,7 @@ final class WorkflowsTest extends DatabaseCase
         }
         self::assertNotNull($this->db->one("SELECT id FROM marketplace_sync_runs WHERE status='partial'"));
         self::assertSame(2, (new Sync($this->db))->run(2));
-        self::assertSame(2, (new Sync($this->db))->run(2, true));
+        self::assertSame(2, (new Sync($this->db))->run(2, stock: true));
     }
 
     public function testLostShippingResponse(): void
@@ -146,6 +269,9 @@ final class WorkflowsTest extends DatabaseCase
     {
         $d = (new Reports($this->db))->dashboard();
         $metrics = $d['metrics'];
+        $reports = new Reports($this->db);
+        self::assertSame($reports->listing('orders', ['limit' => 5])['rows'], $d['orders']);
+        self::assertSame($reports->listing('sync', ['limit' => 4])['rows'], $d['sync']);
         $totals = $this->db->one('SELECT SUM(reserved) held, SUM(on_hand * cost) amount FROM products JOIN inventory_balances ON id=product_id');
         self::assertSame($totals['held'], $metrics['reserved']);
         self::assertSame($totals['amount'], $metrics['valuation']);
@@ -188,17 +314,32 @@ final class WorkflowsTest extends DatabaseCase
         $name = bin2hex(random_bytes(16));
         $path = Imports::filePath($name);
         $data = "\xEF\xBB\xBF" . implode(';', Imports::HEADER) . "\n";
-        for ($i = 1; $i <= 201; $i++) {
+        for ($i = 1; $i <= 202; $i++) {
             $data .= "BOM-$i;Router;Aster;X;Routers;Used;\"Quoted; text\";1.30;2.90\n";
         }
         file_put_contents($path, $data);
         $id = $imports->register($name, ';', false)['id'];
-        // Simulate a committed checkpoint followed by a process restart.
-        $this->db->run('UPDATE import_batches SET last_row=201,accepted=200 WHERE id=?', [$id]);
+        $blocker = new Db();
+        $blocker->conn->begin_transaction();
+        $attempt = new Db();
+        try {
+            // Row 201 is written first in the second chunk. Row 202 must roll it back.
+            $blocker->run("INSERT INTO products(sku,name,manufacturer,model,category,grade,description,cost,price) VALUES('BOM-202','Router','Aster','X','Routers','Used','',1,2)");
+            $attempt->run('SET SESSION innodb_lock_wait_timeout=1');
+            (new Imports($attempt))->process($id);
+            self::fail('Expected a lock wait timeout');
+        } catch (mysqli_sql_exception $e) {
+            self::assertSame(1205, $e->getCode());
+        } finally {
+            $blocker->conn->rollback();
+        }
+        $snapshot = fn () => array_values($this->db->one("SELECT accepted,last_row,(SELECT COUNT(*) FROM products WHERE sku LIKE 'BOM-%') products,
+            (SELECT COUNT(*) FROM import_rows WHERE batch_id=b.id) checkpoints FROM import_batches b WHERE id=?", [$id]));
+        self::assertSame([200, 201, 200, 200], $snapshot());
+        self::assertNull($this->db->one("SELECT id FROM products WHERE sku='BOM-201'"));
         self::assertTrue($this->jobs->work());
-        self::assertSame(201, $this->db->one('SELECT accepted FROM import_batches WHERE id=?', [$id])['accepted']);
+        self::assertSame([202, 203, 202, 202], $snapshot());
         self::assertSame('Quoted; text', (new Reports($this->db))->bySku('BOM-201')['description']);
-        self::assertNull($this->db->one("SELECT id FROM products WHERE sku='BOM-200'"));
         unlink($path);
     }
 
@@ -242,7 +383,7 @@ final class WorkflowsTest extends DatabaseCase
     {
         foreach ([true, false] as $stock) {
             try {
-                (new Sync($this->db, new Transport('declined')))->run(1, $stock);
+                (new Sync($this->db, new Transport('declined')))->run(1, stock: $stock);
                 self::fail('Provider rejected the update');
             } catch (Problem $e) {
                 self::assertSame($stock ? 502 : 503, $e->getCode());

@@ -34,7 +34,17 @@ Admin and manager can write. Job retries require admin. Read access includes the
 
 Successful responses contain `data` and `request_id`. Lists have `data.rows`, `data.page`, `data.total` and `data.sorts`. Choose a returned sort field. Page is one-based. Limit defaults to 15. Values outside 1–100, page numbers outside 1–1,000,000 and directions other than asc or desc return 422. Direction defaults to descending. Use `q` for substring search. SQL wildcard characters are supported. Filters are exact. The exceptional `products?sku=NET-0001` returns one product. Product `grade` means condition. Supply money as decimal strings, for example `"19.90"`. Send `{"active":0}` with PATCH to deactivate.
 
-`inventory/adjust` takes a signed delta. Transfer requires destination warehouse ID. Orders default to pending. Account and external ID must be supplied together. The create response includes price snapshots. Sync and stock enqueue a job and return its ID. Poll jobs and sync for outcomes. Supplying the dry_run form field enables validation regardless of value. Omit it to apply. Download errors from `imports/{id}/errors` as CSV.
+`inventory/adjust` takes a signed delta. Transfer requires destination warehouse ID. Orders default to pending. Send `items` as a JSON array of 1–100 line objects. A JSON object with keys such as `"0"` and `"1"` returns 422 with field `items`, even when the same key previously succeeded with a valid array. The rejected request neither writes stock nor consumes the key. Account and external ID must be supplied together. The create response includes price snapshots. Sync and stock enqueue a job and return its ID. Poll jobs and sync for outcomes. Supplying the dry_run form field enables validation regardless of value. Omit it to apply. Download errors from `imports/{id}/errors` as CSV.
+
+### Editing products
+
+Product reads and new successful writes include an integer `version`. Send only the fields you changed. Include the version you read as `expected_version`, for example `{"price":"19.99","expected_version":1}`. A conflict returns 409 with field `expected_version`. Read the current product and review the conflicting changes before trying again. The browser retries once when the fields being edited are unchanged. For compatibility, a PATCH without the version is unconditional. Every newly committed edit increments the version.
+
+If a response is lost, retry with the same key and the exact last payload, including the last `expected_version`. The open edit dialog retains this pair even after merging independent changes. Changing an input starts a new request. After a reload or a closed dialog, read the product again before deciding whether to submit another edit.
+
+A replay of POST or PATCH stored before migration 002 can still return the original product without `version` (OpenAPI `LegacyProductReplay`). Do not infer a version from that snapshot. GET `/products/{id}` before the next edit and use its current version. Keep existing keys through the upgrade. Scheduled cleanup removes old records in bounded batches, so the transition has no fixed cutoff.
+
+PATCH requires at least one editable property. An empty body object, a version alone or an unknown property returns 422. Order and inventory JSON requests require integer IDs and quantities. Clients previously sending numeric strings must send JSON numbers. Browser form values are handled separately.
 
 ## Filtered views and response contracts
 
@@ -45,7 +55,9 @@ Successful responses contain `data` and `request_id`. Lists have `data.rows`, `d
 
 ## Retry contract
 
-All JSON POST and PATCH operations require `Idempotency-Key` with 1–100 letters, digits, colons, dots, underscores or dashes. Scope is token ID or session user ID plus method and path. Fingerprints cover the decoded payload, normalizing map ordering and preserving list order. Replaying a committed request returns its original data and success code with a new correlation ID. Concurrent callers wait on the unique key. Rollback allows a retry. A different payload against a committed key returns 409. Cron deletes up to 500 records older than 24 hours each minute. After eviction a key may be treated as new. Keep the external order ID stable across tokens and retries. A repeated multipart upload creates a separate batch.
+All JSON POST and PATCH operations require `Idempotency-Key` with 1–100 letters, digits, colons, dots, underscores or dashes. Invalid keys return 400 before requesting a shipping label. Scope is token ID or session user ID plus method and path. Fingerprints cover the decoded payload, normalizing map ordering and preserving list order. Replaying a committed request returns its original data and success code with a new correlation ID. Concurrent callers wait on the unique key. Rollback allows a retry. A different payload against a committed key returns 409. Cron deletes up to 500 records older than 24 hours each minute. After eviction a key may be treated as new. Keep the external order ID stable across tokens and retries. A repeated multipart upload creates a separate batch.
+
+A new key for the same marketplace sale uses the current order state. If the customer, warehouse, reference and lines match, `reserve=true` reserves an existing pending order. A shortage returns 409 and leaves the order pending. A later state is returned unchanged. Reusing an earlier committed request key still returns its original snapshot. Use GET to see the latest state.
 
 | Code | Meaning |
 |---|---|

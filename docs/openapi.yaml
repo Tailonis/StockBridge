@@ -981,7 +981,16 @@ components:
       - grade
     ProductPatch:
       type: object
+      minProperties: 1
+      additionalProperties: false
+      not:
+        required: [expected_version]
+        maxProperties: 1
       properties:
+        expected_version:
+          type: integer
+          minimum: 1
+          description: Version read before editing. A stale version returns 409.
         sku:
           type: string
           pattern: ^[A-Z0-9][A-Z0-9._-]{0,39}$
@@ -1156,6 +1165,16 @@ components:
           type: string
       additionalProperties: false
     SavedProduct:
+      allOf:
+      - $ref: '#/components/schemas/ProductWriteFields'
+      - required: [version]
+    LegacyProductReplay:
+      description: Stored before migration 002. GET the current product before editing.
+      allOf:
+      - $ref: '#/components/schemas/ProductWriteFields'
+      - not:
+          required: [version]
+    ProductWriteFields:
       type: object
       required:
       - id
@@ -1170,6 +1189,9 @@ components:
       - cost
       - price
       properties:
+        version:
+          type: integer
+          minimum: 1
         id:
           type: integer
           minimum: 1
@@ -1207,6 +1229,7 @@ components:
       type: object
       required:
       - id
+      - version
       - sku
       - name
       - manufacturer
@@ -1221,6 +1244,9 @@ components:
       - created_at
       - updated_at
       properties:
+        version:
+          type: integer
+          minimum: 1
         id:
           type: integer
           minimum: 1
@@ -1841,7 +1867,7 @@ components:
             type: string
             pattern: ^[0-9a-f]{24}$
     SavedProduct:
-      description: Success
+      description: New writes include version. Only replays stored before migration 002 can omit it.
       content:
         application/json:
           schema:
@@ -1851,7 +1877,9 @@ components:
             - request_id
             properties:
               data:
-                $ref: '#/components/schemas/SavedProduct'
+                oneOf:
+                - $ref: '#/components/schemas/SavedProduct'
+                - $ref: '#/components/schemas/LegacyProductReplay'
               request_id:
                 type: string
                 pattern: ^[0-9a-f]{24}$

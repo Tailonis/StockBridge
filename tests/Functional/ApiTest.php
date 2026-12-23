@@ -23,7 +23,7 @@ final class ApiTest extends DatabaseCase
         if (!$upload) {
             $headers[] = 'Content-Type: application/json';
         }
-        curl_setopt_array($this->curl, [CURLOPT_URL => 'http://127.0.0.1:8011/' . $path, CURLOPT_HTTPHEADER => $headers, CURLOPT_POSTFIELDS => $upload ? $payload : json_encode($payload), CURLOPT_CUSTOMREQUEST => $verb ?: ($payload === null ? 'GET' : 'POST')]);
+        curl_setopt_array($this->curl, [CURLOPT_URL => 'http://127.0.0.1:8011/' . $path, CURLOPT_HTTPHEADER => $headers, CURLOPT_POSTFIELDS => $upload ? $payload : json_encode($payload === [] ? new stdClass() : $payload), CURLOPT_CUSTOMREQUEST => $verb ?: ($payload === null ? 'GET' : 'POST')]);
         $raw = curl_exec($this->curl);
         self::assertSame($expected, curl_getinfo($this->curl, CURLINFO_RESPONSE_CODE), (string) $raw);
         if (str_ends_with($path, 'errors')) {
@@ -43,13 +43,115 @@ final class ApiTest extends DatabaseCase
         $this->request(401, 'ui/login', ['login' => 'viewer', 'password' => 'wrong']);
         $this->csrf = $this->request(200, 'ui/login', ['login' => 'viewer', 'password' => 'BridgeDemo42!'])['csrf'];
         self::assertSame('viewer', $this->request(200, 'ui/me')['role']);
-        $this->request(403, 'ui/products', ['sku' => 'X']);
+        foreach (['products', 'inventory/receive', 'orders', 'orders/1/ship', 'marketplaces/1/sync', 'jobs/1/retry', 'token'] as $path) {
+            self::assertSame('Permission denied', $this->request(403, 'ui/' . $path, ['sku' => 'X'])['message']);
+        }
+        $this->request(403, 'ui/products/1', ['active' => 0], 'patch', 'PATCH');
         $this->request(200, 'ui/logout', ['ok' => 1]);
         $this->request(401, 'ui/me');
+        $this->csrf = $this->request(200, 'ui/csrf')['csrf'];
+        $this->csrf = $this->request(200, 'ui/login', ['login' => 'manager', 'password' => 'BridgeDemo42!'])['csrf'];
+        self::assertSame('Permission denied', $this->request(403, 'ui/jobs/2/retry', ['ok' => 1])['message']);
+        $this->request(200, 'ui/logout', ['ok' => 1]);
         $this->token = (new Auth($this->db))->token(2);
         $this->request(403, 'api/v1/jobs/2/retry', ['ok' => 1]);
         $this->token = (new Auth($this->db))->token(3);
         $this->request(403, 'api/v1/inventory/receive', ['quantity' => 5]);
+    }
+
+    public function testVersionedProductEditsAndRejectedFields(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $p = $this->product('EDIT-VERSION');
+        $id = $this->orders->create($this->order($p))['id'];
+        $path = "api/v1/products/$p";
+        $version = $this->request(200, $path)['version'];
+        $counts = fn () => $this->db->one('SELECT COUNT(*) events,(SELECT COUNT(*) FROM idempotency_keys) responses FROM audit_logs');
+        $before = $counts();
+        foreach ([[], ['prcie' => 1], ['price' => 2, 'typo' => 1], ['expected_version' => 1], ['price' => 2, 'expected_version' => null]] as $patch) {
+            $this->request(422, $path, $patch, 'edit', 'PATCH');
+        }
+        self::assertSame($before, $counts());
+        $price = ['price' => '19.99', 'expected_version' => $version];
+        $saved = $this->request(200, $path, $price, 'edit', 'PATCH');
+        self::assertSame($version + 1, $saved['version']);
+        self::assertSame($saved, $this->request(200, $path, $price, 'edit', 'PATCH'));
+        $before = $counts();
+        $error = $this->request(409, $path, ['price' => '9.00', 'expected_version' => $version], 'second', 'PATCH');
+        self::assertSame('expected_version', $error['field']);
+        self::assertSame($before, $counts());
+        $updated = $this->request(200, $path, ['description' => 'New text', 'expected_version' => $saved['version']], 'second', 'PATCH');
+        self::assertSame('19.99', $updated['price']);
+        self::assertSame('New text', $updated['description']);
+        self::assertSame('1.16', $this->orders->get($id)['total']);
+    }
+
+    public function testOrderItemsRequireJsonArrayBeforeReplay(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $p = $this->product('JSON-ARRAY');
+        $q = $this->product('JSON-SECOND');
+        $order = $this->order($p, 1);
+        $lines = [...$order['items'], ...$this->order($q, 2)['items']];
+        $counts = fn () => $this->db->one('SELECT COUNT(*) events,
+            (SELECT COUNT(*) FROM orders) sales, (SELECT COUNT(*) FROM order_items) items,
+            (SELECT COUNT(*) FROM stock_reservations) holds, (SELECT COUNT(*) FROM inventory_movements) movements,
+            (SELECT COUNT(*) FROM idempotency_keys) responses FROM audit_logs');
+        $before = $counts();
+        foreach ([(object) $order['items'], (object) $lines, [], new stdClass()] as $invalid) {
+            $error = $this->request(422, 'api/v1/orders', ['items' => $invalid] + $order);
+            self::assertSame('items', $error['field']);
+            self::assertSame($before, $counts());
+            self::assertSame([5, 0, 5], $this->balance($p));
+            self::assertSame([5, 0, 5], $this->balance($q));
+        }
+        $saved = $this->request(201, 'api/v1/orders', $order);
+        self::assertSame('reserved', $saved['status']);
+        $this->request(422, 'api/v1/orders', ['items' => (object) $order['items']] + $order);
+        self::assertSame($saved, $this->request(201, 'api/v1/orders', $order));
+        self::assertSame([5, 1, 4], $this->balance($p));
+    }
+
+    public function testLegacyProductReplayKeepsItsOriginalSnapshot(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $product = ['sku' => 'OLD-REPLAY', 'name' => 'Module', 'manufacturer' => 'Vela', 'category' => 'Modules',
+            'grade' => 'New', 'model' => 'R', 'price' => '4.00', 'cost' => '2.00'];
+        $created = $this->request(201, 'api/v1/products', $product, 'old-post');
+        $path = 'api/v1/products/' . $created['id'];
+        $patch = ['price' => '5.00'];
+        $changed = $this->request(200, $path, $patch, 'old-patch', 'PATCH');
+        // Reproduce stored pre-002 responses without changing the current schema.
+        $this->db->run("UPDATE idempotency_keys SET response=JSON_REMOVE(response,'$.version')
+            WHERE client=(SELECT CONCAT('token',id) FROM api_tokens WHERE digest=?)
+            AND request_key IN ('old-post','old-patch')", [hash('sha256', $this->token)]);
+        self::assertSame(2, $this->db->conn->affected_rows);
+        unset($created['version'], $changed['version']);
+        $counts = fn () => $this->db->one('SELECT COUNT(*) events,(SELECT COUNT(*) FROM products) products,
+            (SELECT COUNT(*) FROM idempotency_keys) responses FROM audit_logs');
+        $before = $counts();
+        self::assertSame($created, $this->request(201, 'api/v1/products', $product, 'old-post'));
+        self::assertSame($changed, $this->request(200, $path, $patch, 'old-patch', 'PATCH'));
+        self::assertSame($before, $counts());
+        $latest = $this->request(200, $path);
+        self::assertSame(2, $latest['version']);
+        $next = ['price' => '6.00', 'expected_version' => $latest['version']];
+        self::assertSame(3, $this->request(200, $path, $next, 'after-upgrade', 'PATCH')['version']);
+    }
+
+    public function testJsonIntegerFields(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $p = $this->product('JSON-NUMBERS');
+        $order = $this->order($p, 1);
+        foreach (['1', 0, 1.5, null] as $invalid) {
+            $this->request(422, 'api/v1/orders', ['warehouse_id' => $invalid] + $order);
+            $this->request(422, 'api/v1/orders', ['items' => [['product_id' => $p, 'quantity' => $invalid]]] + $order);
+            $this->request(422, 'api/v1/inventory/receive', ['product_id' => $p, 'warehouse_id' => 1, 'quantity' => $invalid]);
+        }
+        self::assertSame([5, 0, 5], $this->balance($p));
+        $this->request(201, 'api/v1/orders', $order);
+        self::assertSame([5, 1, 4], $this->balance($p));
     }
 
     public function testFullApiAndReplay(): void

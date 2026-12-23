@@ -17,7 +17,7 @@ use StockBridge\Infrastructure\Shipping;
 
 final class Controller
 {
-    public function __construct(private Db $db)
+    public function __construct(private Db $db, private ?Shipping $shipping = null)
     {
     }
 
@@ -50,7 +50,7 @@ final class Controller
                 default => $reports->listing($path, $a)
             };
         }
-        if ($user['role'] === 'viewer' || (str_starts_with($path, 'jobs/') && $user['role'] !== 'admin')) {
+        if (!in_array($user['role'], ['admin', 'manager'], true) || (str_starts_with($path, 'jobs/') && $user['role'] !== 'admin')) {
             throw new Problem('Permission denied', 403);
         }
         if ($method === 'POST' && $path === 'imports') {
@@ -59,22 +59,31 @@ final class Controller
         if ($method === 'POST' && $path === 'token' && str_starts_with($client, 'session')) {
             return ['token' => (new Auth($this->db))->token($user['id'])];
         }
-        if (!in_array($method, ['POST', 'PATCH'], true)) {
-            throw new Problem('Unsupported method', 405);
-        }
         $key = $_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? '';
-        if (!preg_match('/^[A-Za-z0-9_.:-]{1,100}$/D', $key)) {
+        if (!Idempotency::validKey($key)) {
             throw new Problem('Idempotency-Key required', 400);
+        }
+        if ($method === 'POST' && $path === 'orders') {
+            // Numeric object keys would otherwise look like a list in the replay fingerprint.
+            if (!is_array($a['items'] ?? null) || !$a['items']) {
+                throw new Problem('Expected a non-empty array', 422, 'items');
+            }
+            foreach ($a['items'] as $index => $line) {
+                if (!$line instanceof \stdClass) {
+                    throw new Problem('Expected order item objects', 422, 'items');
+                }
+                $a['items'][$index] = (array) $line;
+            }
         }
         $tracking = null;
         if ($method === 'POST' && preg_match('~^orders/(\\d+)/ship$~D', $path, $m)) {
             $id = (int) $m[1];
             if ($orders->canRequestLabel($id)) {
-                $tracking = (new Shipping())->label($id);
+                $tracking = ($this->shipping ?? new Shipping())->label($id);
             }
         }
 
-        return (new Idempotency($this->db))->execute($client, "$method $path", $key, $a, function () use ($a, $method, $path, $orders, $tracking) {
+        return (new Idempotency($this->db))->execute($client, "$method $path", $key, $a, function () use ($client, $a, $method, $path, $orders, $tracking) {
             if ($method === 'PATCH' && preg_match('~^products/(\\d+)$~D', $path, $m)) {
                 return (new Catalog($this->db))->save($a, (int) $m[1]);
             }
@@ -83,6 +92,9 @@ final class Controller
             }
             if ($path === 'products') {
                 return (new Catalog($this->db))->save($a);
+            }
+            if (str_starts_with($client, 'token') && ($path === 'orders' || str_starts_with($path, 'inventory/'))) {
+                $this->validateJsonNumbers($path, $a);
             }
             if ($path === 'orders') {
                 return $orders->create($a);
@@ -102,5 +114,26 @@ final class Controller
 
             throw new Problem('Unknown operation', 404);
         });
+    }
+
+    private function validateJsonNumbers(string $path, array $data): void
+    {
+        $fields = match ($path) {
+            'orders' => ['warehouse_id', 'account_id'],
+            'inventory/transfer' => ['warehouse_id', 'product_id', 'quantity', 'destination'],
+            default => ['warehouse_id', 'product_id', 'quantity'],
+        };
+        foreach ($fields as $field) {
+            if (array_key_exists($field, $data) && !is_int($data[$field])) {
+                throw new Problem('Expected a JSON integer', 422, $field);
+            }
+        }
+        if ($path === 'orders' && is_array($data['items'] ?? null)) {
+            foreach ($data['items'] as $line) {
+                if (!is_int($line['product_id'] ?? null) || !is_int($line['quantity'] ?? null)) {
+                    throw new Problem('Expected integer product IDs and quantities', 422, 'items');
+                }
+            }
+        }
     }
 }

@@ -13,14 +13,19 @@ final class Idempotency
     {
     }
 
+    public static function validKey(string $key): bool
+    {
+        return preg_match('/^[A-Za-z0-9_.:-]{1,100}$/D', $key) === 1;
+    }
+
     private function fingerprint(array $payload): string
     {
         if (!array_is_list($payload)) {
             ksort($payload);
         }
         foreach ($payload as &$v) {
-            if (is_array($v)) {
-                $v = $this->fingerprint($v);
+            if (is_array($v) || $v instanceof \stdClass) {
+                $v = $this->fingerprint((array) $v);
             }
         }
 
@@ -29,7 +34,7 @@ final class Idempotency
 
     public function execute(string $client, string $op, string $key, array $a, callable $fn): array
     {
-        if (!preg_match('/^[A-Za-z0-9_.:-]{1,100}$/D', $key)) {
+        if (!self::validKey($key)) {
             throw new Problem('Invalid Idempotency-Key');
         }
         $args = [$client, $op, $key];

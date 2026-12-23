@@ -60,10 +60,11 @@ try {
             if (strlen((string) $raw) > 1048576) {
                 throw new Problem('Payload too large', 413);
             }
-            $a = json_decode((string) $raw, true, 32);
-            if (!is_array($a) || !str_starts_with(ltrim((string) $raw), '{')) {
+            $body = json_decode((string) $raw, false, 32);
+            if (!$body instanceof stdClass) {
                 throw new Problem('Malformed JSON object', 400);
             }
+            $a = (array) $body;
         }
     }
     if (!$api && $path === 'csrf' && $method === 'GET') {
@@ -75,7 +76,9 @@ try {
         $data = $auth->login((string) ($a['login'] ?? ''), (string) ($a['password'] ?? ''), $_SERVER['REMOTE_ADDR']);
         $data['csrf'] = $_SESSION['csrf'];
     } elseif (!$api && $path === 'logout' && $method === 'POST') {
-        session_destroy();
+        // Give every reloading tab the same new anonymous session and CSRF token.
+        session_regenerate_id(true);
+        $_SESSION = ['csrf' => bin2hex(random_bytes(24))];
         $data = [];
     } else {
         $u = $auth->user($api);
