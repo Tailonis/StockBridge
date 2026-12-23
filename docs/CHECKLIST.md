@@ -7,4 +7,4 @@
 - [x] 5 Jobs and imports. Scheduled work and processed job 5 successfully. CSV exercised in QA.
 - [x] 6 Administration. Signed in and inspected all routes in IDE browser. Also inspected dashboard in a 375px frame.
 - [x] 7 Verification. 24 tests and 352 assertions passed. PHPStan level 5 and uncached style checks clean. Measured CSV dry run and captured query plans.
-- [ ] 8 Documentation
+- [x] 8 Documentation. Local clone startup, screenshot, walkthrough and final review completed. Final suite reached 28 tests and 484 assertions. See ACCEPTANCE.md for scope.

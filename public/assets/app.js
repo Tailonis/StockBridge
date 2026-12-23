@@ -303,7 +303,7 @@ async function render() {
     const pages = Math.max(1, Math.ceil(d.total / (params.limit || 15)));
     area.innerHTML =
       head +
-      `<article class="panel"><form class="tools"><input name="q" placeholder="Search records…" aria-label="Search" value="${esc(params.q)}">${filter()}<button>Search</button>${btn("Refresh", "refresh", "")}</form>${table(page, rows, d.sorts)}<div class="row"><p>${number(d.total)} records · Page ${d.page} of ${pages}</p><div class="title">${d.page > 1 ? btn("Previous", "page:" + (d.page - 1), "") : ""}${d.page < pages ? btn("Next", "page:" + (d.page + 1), "") : ""}</div></div></article>`;
+      `<article class="panel"><form class="tools"><input name="q" placeholder="Search records…" aria-label="Search" value="${esc(params.q)}">${filter()}<button>Search</button>${btn("Refresh", "refresh", "")}</form>${table(page, rows, d.sorts)}<div class="row"><p>${number(d.total)} ${d.total === 1 ? "record" : "records"} · Page ${d.page} of ${pages}</p><div class="title">${d.page > 1 ? btn("Previous", "page:" + (d.page - 1), "") : ""}${d.page < pages ? btn("Next", "page:" + (d.page + 1), "") : ""}</div></div></article>`;
     $(".tools").onsubmit = (e) => {
       e.preventDefault();
       navigate(Object.fromEntries(new FormData(e.target)));

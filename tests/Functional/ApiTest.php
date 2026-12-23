@@ -65,6 +65,10 @@ final class ApiTest extends DatabaseCase
         self::assertSame('50.50', $this->request(200, "api/v1/products/$id")['price']);
         $this->request(422, 'api/v1/products?sort=bogus');
         $this->request(200, 'api/v1/inventory/receive', ['product_id' => $id, 'warehouse_id' => 1, 'quantity' => 10]);
+        $movement = ['product_id' => $id, 'warehouse_id' => 1, 'quantity' => 2];
+        $this->request(200, 'api/v1/inventory/adjust', $movement);
+        $this->request(200, 'api/v1/inventory/transfer', $movement + ['destination' => 2]);
+        self::assertSame([2, 0, 2], $this->balance($id, 2));
         $a = $this->order($id);
         $a['reserve'] = false;
         $order = $this->request(201, 'api/v1/orders', $a);

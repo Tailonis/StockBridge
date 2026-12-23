@@ -145,6 +145,14 @@ final class WorkflowsTest extends DatabaseCase
     public function testDashboard(): void
     {
         $d = (new Reports($this->db))->dashboard();
+        $metrics = $d['metrics'];
+        $totals = $this->db->one('SELECT SUM(reserved) held, SUM(on_hand * cost) amount FROM products JOIN inventory_balances ON id=product_id');
+        self::assertSame($totals['held'], $metrics['reserved']);
+        self::assertSame($totals['amount'], $metrics['valuation']);
+        self::assertSame(count($this->db->rows("SELECT id FROM orders WHERE status='pending'")), $metrics['pending']);
+        self::assertSame(count($this->db->rows("SELECT id FROM jobs WHERE type IN ('sync','stock') AND status='failed'")), $metrics['failures']);
+        $low = $this->db->rows('SELECT id FROM products WHERE active=1 AND COALESCE((SELECT SUM(on_hand-reserved) FROM inventory_balances WHERE product_id=products.id),0)<10');
+        self::assertSame(count($low), $metrics['low']);
         self::assertSame((int) $this->db->one('SELECT SUM(on_hand)-SUM(reserved) q FROM inventory_balances')['q'], (int) $d['metrics']['available']);
         self::assertSame($this->db->one('SELECT COUNT(*) n FROM products WHERE active=1')['n'], $d['metrics']['products']);
     }

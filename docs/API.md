@@ -1,0 +1,61 @@
+# HTTP API
+
+[OpenAPI 3.1](openapi.yaml) describes 32 operations under `/api/v1`. Clients use a bearer token. Session endpoints under `/ui` are reserved for the browser. Use JSON objects for mutations, including `{}` for transitions. Upload files as multipart form data. JSON bodies have a 1 MiB application limit.
+
+```sh
+BASE=http://localhost:8187/api/v1
+TOKEN=$(docker compose exec -T app php bin/console token)
+curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/products?q=router&active=1&sort=price&dir=asc"
+curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/inventory?warehouse=Portland"
+curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: receive-demo-01' -d '{"product_id":1,"warehouse_id":1,"quantity":5,"reason":"Demo receipt"}' "$BASE/inventory/receive"
+
+# Repeat this block with the same token and key to retrieve the saved order.
+curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: channel-demo-01' -d '{"warehouse_id":1,"account_id":1,"external_id":"DOC-101","customer":"Example","reserve":true,"items":[{"product_id":1,"quantity":2}]}' "$BASE/orders"
+
+curl -sS -H "Authorization: Bearer $TOKEN" -F dry_run=1 -F file=@tests/Fixtures/mixed.csv "$BASE/imports"
+```
+
+Use the returned order ID in place of 121 for a newly reserved order.
+
+```sh
+ID=121
+for action in confirm ship deliver return
+do
+  curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: order-$ID-$action" -d '{}' "$BASE/orders/$ID/$action"
+done
+```
+
+Admin and manager can write. Job retries require admin. Read access includes the audit log and costs. `php bin/console token 3` issues a viewer token inside the container. The default user ID is 1.
+
+## Resource behavior
+
+Successful responses contain `data` and `request_id`. Lists have `data.rows`, `data.page`, `data.total` and `data.sorts`. Choose a returned sort field. Page is one-based. Limit defaults to 15 and caps at 100. Direction defaults to descending. Use `q` for substring search. SQL wildcard characters are supported. Filters are exact. The exceptional `products?sku=NET-0001` returns one product. Product `grade` means condition. Supply money as decimal strings, for example `"19.90"`. Send `{"active":0}` with PATCH to deactivate.
+
+`inventory/adjust` takes a signed delta. Transfer requires destination warehouse ID. Orders default to pending. Account and external ID must be supplied together. The create response includes price snapshots. Sync and stock enqueue a job and return its ID. Poll jobs and sync for outcomes. Supplying the dry_run form field enables validation regardless of value. Omit it to apply. Download errors from `imports/{id}/errors` as CSV.
+
+## Retry contract
+
+All JSON POST and PATCH operations require `Idempotency-Key` with 1–100 letters, digits, colons, dots, underscores or dashes. Scope is token ID or session user ID plus method and path. Fingerprints cover the decoded payload, normalizing map ordering and preserving list order. Replaying a committed request returns its original data and success code with a new correlation ID. Concurrent callers wait on the unique key. Rollback allows a retry. A different payload against a committed key returns 409. Cron deletes up to 500 records older than 24 hours each minute. After eviction a key may be treated as new. Keep the external order ID stable across tokens and retries. A repeated multipart upload creates a separate batch.
+
+| Code | Meaning |
+|---|---|
+| 200 | Read, transition, queued sync, stock change or patch |
+| 201 | Product, order or batch submission accepted, including order replays |
+| 400 | Malformed JSON object or missing/invalid key |
+| 401 | Missing or invalid credentials |
+| 403 | Role denied or invalid browser CSRF token |
+| 404 | Unknown resource or operation |
+| 405 | Unsupported method after request parsing |
+| 409 | Duplicate SKU, key or order conflict, insufficient units, invalid transition or expired hold |
+| 413 | JSON over limit |
+| 415 | Expected JSON content type |
+| 422 | Field validation, invalid sort, missing reference or rejected upload |
+| 429 | Browser login throttled |
+| 500 | Unexpected failure or file storage error |
+| 502 | Malformed provider response |
+| 503 | Provider unavailable or transaction retries exhausted |
+
+Errors use `{"error":{"message":"Insufficient stock","field":"request"},"request_id":"…"}`. X-Request-ID repeats the correlation identifier. Web server rejections before PHP may differ.

@@ -1,0 +1,925 @@
+openapi: 3.1.0
+info:
+  title: StockBridge
+  version: 1.0.0
+  description: USD. See API.md for status codes, roles, sorting and retry semantics.
+servers:
+- url: /api/v1
+security:
+- bearer: []
+paths:
+  /products:
+    get:
+      summary: List products or return one exact sku match
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/grade'
+      - $ref: '#/components/parameters/category'
+      - $ref: '#/components/parameters/active'
+      - $ref: '#/components/parameters/sku'
+    post:
+      summary: Create product
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+      parameters:
+      - $ref: '#/components/parameters/key'
+  /orders:
+    get:
+      summary: List orders
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/status'
+    post:
+      summary: Create order
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Order'
+      parameters:
+      - $ref: '#/components/parameters/key'
+  /inventory:
+    get:
+      summary: List inventory
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/warehouse'
+  /imports:
+    get:
+      summary: List imports
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/status'
+    post:
+      summary: Queue CSV upload
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                delimiter:
+                  enum:
+                  - ','
+                  - ;
+                  - '|'
+                dry_run:
+                  type: string
+                  description: Presence enables validation only
+              required:
+              - file
+  /marketplaces:
+    get:
+      summary: List marketplaces
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+  /sync:
+    get:
+      summary: List sync
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/status'
+  /audit-logs:
+    get:
+      summary: List audit-logs
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+  /shipments:
+    get:
+      summary: List shipments
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/status'
+  /jobs:
+    get:
+      summary: List jobs
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/status'
+  /movements:
+    get:
+      summary: List movements
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/dir'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/page'
+  /dashboard:
+    get:
+      summary: Read dashboard
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+  /warehouses:
+    get:
+      summary: Read warehouses
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+  /me:
+    get:
+      summary: Read me
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+  /products/{id}:
+    get:
+      summary: Read products/{id}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/id'
+    patch:
+      summary: Update a product
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductPatch'
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /orders/{id}:
+    get:
+      summary: Read orders/{id}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/id'
+  /imports/{id}/errors:
+    get:
+      summary: Read imports/{id}/errors
+      responses:
+        '200':
+          description: Success
+          content:
+            text/csv:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Failure'
+      parameters:
+      - $ref: '#/components/parameters/id'
+  /inventory/receive:
+    post:
+      summary: Receive stock
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id:
+                  type: integer
+                  minimum: 1
+                warehouse_id:
+                  type: integer
+                  minimum: 1
+                quantity:
+                  type: integer
+                  minimum: 1
+                reason:
+                  type: string
+              required:
+              - product_id
+              - warehouse_id
+              - quantity
+      parameters:
+      - $ref: '#/components/parameters/key'
+  /inventory/adjust:
+    post:
+      summary: Adjust stock
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id:
+                  type: integer
+                  minimum: 1
+                warehouse_id:
+                  type: integer
+                  minimum: 1
+                quantity:
+                  type: integer
+                  not:
+                    const: 0
+                reason:
+                  type: string
+              required:
+              - product_id
+              - warehouse_id
+              - quantity
+      parameters:
+      - $ref: '#/components/parameters/key'
+  /inventory/transfer:
+    post:
+      summary: Transfer stock
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id:
+                  type: integer
+                  minimum: 1
+                warehouse_id:
+                  type: integer
+                  minimum: 1
+                quantity:
+                  type: integer
+                  minimum: 1
+                reason:
+                  type: string
+                destination:
+                  type: integer
+                  minimum: 1
+              required:
+              - product_id
+              - warehouse_id
+              - quantity
+              - destination
+      parameters:
+      - $ref: '#/components/parameters/key'
+  /orders/{id}/reserve:
+    post:
+      summary: Reserve order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /orders/{id}/confirm:
+    post:
+      summary: Confirm order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /orders/{id}/ship:
+    post:
+      summary: Ship order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /orders/{id}/cancel:
+    post:
+      summary: Cancel order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /orders/{id}/deliver:
+    post:
+      summary: Deliver order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /orders/{id}/return:
+    post:
+      summary: Return order
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /jobs/{id}/retry:
+    post:
+      summary: Requeue failed job as administrator
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /marketplaces/{id}/sync:
+    post:
+      summary: Queue order pull
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+  /marketplaces/{id}/stock:
+    post:
+      summary: Queue inventory push
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        default:
+          $ref: '#/components/responses/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/key'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Product:
+      type: object
+      properties:
+        sku:
+          type: string
+          pattern: ^[A-Z0-9][A-Z0-9._-]{0,39}$
+        name:
+          type: string
+        manufacturer:
+          type: string
+        model:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        cost:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+        grade:
+          enum:
+          - New
+          - Refurbished
+          - Used
+        currency:
+          enum:
+          - USD
+        active:
+          enum:
+          - 0
+          - 1
+      required:
+      - sku
+      - name
+      - manufacturer
+      - model
+      - category
+      - cost
+      - price
+      - grade
+    ProductPatch:
+      type: object
+      properties:
+        sku:
+          type: string
+          pattern: ^[A-Z0-9][A-Z0-9._-]{0,39}$
+        name:
+          type: string
+        manufacturer:
+          type: string
+        model:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        cost:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+        price:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$
+        grade:
+          enum:
+          - New
+          - Refurbished
+          - Used
+        currency:
+          enum:
+          - USD
+        active:
+          enum:
+          - 0
+          - 1
+    Order:
+      type: object
+      properties:
+        customer:
+          type: string
+        warehouse_id:
+          type: integer
+          minimum: 1
+        reserve:
+          type: boolean
+        account_id:
+          type: integer
+          minimum: 1
+        external_id:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              product_id:
+                type: integer
+                minimum: 1
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 99999
+            required:
+            - product_id
+            - quantity
+      required:
+      - customer
+      - warehouse_id
+      - items
+    Error:
+      type: object
+      properties:
+        request_id:
+          type: string
+        error:
+          type: object
+          properties:
+            field:
+              type: string
+            message:
+              type: string
+    Envelope:
+      type: object
+      properties:
+        request_id:
+          type: string
+        data: {}
+      required:
+      - request_id
+      - data
+    Page:
+      type: object
+      properties:
+        request_id:
+          type: string
+        data:
+          type: object
+          properties:
+            rows:
+              type: array
+              items:
+                type: object
+            total:
+              type: integer
+            page:
+              type: integer
+              minimum: 1
+            sorts:
+              type: array
+              items:
+                type: string
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    key:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_.:-]{1,100}$
+    q:
+      name: q
+      in: query
+      required: false
+      schema:
+        type: string
+    sort:
+      name: sort
+      in: query
+      required: false
+      schema:
+        type: string
+    dir:
+      name: dir
+      in: query
+      required: false
+      schema:
+        enum:
+        - asc
+        - desc
+    limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+    status:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+    grade:
+      name: grade
+      in: query
+      required: false
+      schema:
+        type: string
+    active:
+      name: active
+      in: query
+      required: false
+      schema:
+        type: string
+    category:
+      name: category
+      in: query
+      required: false
+      schema:
+        type: string
+    warehouse:
+      name: warehouse
+      in: query
+      required: false
+      schema:
+        type: string
+    sku:
+      name: sku
+      in: query
+      required: false
+      schema:
+        type: string
+  responses:
+    Failure:
+      description: 400 malformed, 401 unauthenticated, 403 forbidden, 404 missing,
+        405 method, 409 conflict, 413 size, 415 media, 422 invalid, 500 internal,
+        502/503 provider or busy
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
