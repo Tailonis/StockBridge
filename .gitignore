@@ -5,3 +5,6 @@
 .phpunit*cache*
 .php-cs-fixer.cache
 !/var/.gitkeep
+
+# Local audit working papers and raw evidence
+/docs/audit/
