@@ -32,6 +32,11 @@ try {
     $api = $match[1] === 'api/v1';
     $path = $match[2];
     $method = $_SERVER['REQUEST_METHOD'];
+    if (!in_array($method, ['GET', 'POST', 'PATCH'], true)) {
+        header('Allow: GET, POST, PATCH');
+
+        throw new Problem('Unsupported method', 405);
+    }
     $auth = new Auth($db);
     if (!$api) {
         session_start(['use_strict_mode' => 1, 'cookie_httponly' => 1, 'cookie_secure' => isset($_SERVER['HTTPS']), 'cookie_samesite' => 'Strict']);
@@ -43,6 +48,9 @@ try {
     $a = $_GET;
     if ($method !== 'GET') {
         if ($path === 'imports') {
+            if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'multipart/form-data') {
+                throw new Problem('Multipart form required', 415);
+            }
             $a = $_POST;
         } else {
             if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
@@ -97,6 +105,9 @@ try {
         };
     } else {
         error_log(json_encode(['request' => $request, 'exception' => $e::class, 'code' => $e->getCode()]) ?: 'error');
+    }
+    if ($status === 401 && ($api ?? false)) {
+        header('WWW-Authenticate: Bearer');
     }
     http_response_code($status);
     echo json_encode(['error' => compact('message', 'field'), 'request_id' => $request]);

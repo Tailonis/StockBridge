@@ -22,7 +22,7 @@ final class Stock
         $p = Input::number($a['product_id'] ?? null);
         $w = Input::number($a['warehouse_id'] ?? null);
         $q = Input::number($a['quantity'] ?? null, $op === 'adjust');
-        $reason = empty($a['reason']) ? null : Input::text($a['reason'], 'reason', 255);
+        $reason = ($a['reason'] ?? '') === '' ? null : Input::text($a['reason'], 'reason', 255);
         $deltas = [$w => $q];
         if ($op === 'transfer') {
             $to = Input::number($a['destination'] ?? null);

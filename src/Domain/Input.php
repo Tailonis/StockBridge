@@ -36,6 +36,11 @@ final class Input
 
     public static function product(array $a): array
     {
+        foreach (['active', 'currency', 'description'] as $field) {
+            if (array_key_exists($field, $a) && $a[$field] === null) {
+                throw new Problem("Invalid $field", 422, $field);
+            }
+        }
         $r = [];
         foreach (['sku' => 40, 'name' => 120, 'manufacturer' => 60, 'model' => 60, 'category' => 60, 'grade' => 15] as $k => $len) {
             $r[$k] = self::text($a[$k] ?? null, $k, $len);

@@ -136,4 +136,22 @@ final class ApiTest extends DatabaseCase
         $this->db->run("UPDATE attempts SET started=NOW()-INTERVAL 6 MINUTE WHERE ip='127.0.0.1'");
         $this->request(200, 'ui/login', ['login' => 'manager', 'password' => 'BridgeDemo42!']);
     }
+
+    public function testValidationAndPrivateColumns(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $this->request(404, 'api/v1/marketplaces/01/sync', ['ok' => true]);
+        $this->request(422, 'api/v1/products/1', ['active' => null], 'null', 'PATCH');
+        foreach (['dir=sideways', 'limit=101', 'page=-1', 'scope=oops', 'active=false'] as $query) {
+            $this->request(422, 'api/v1/products?' . $query);
+        }
+        $this->request(415, 'api/v1/imports', ['invalid' => true]);
+        $this->request(405, 'api/v1/orders', null, 'unused', 'DELETE');
+        $job = $this->request(200, 'api/v1/jobs')['rows'][0];
+        self::assertArrayNotHasKey('owner', $job);
+        self::assertArrayNotHasKey('schedule_key', $job);
+        $metrics = $this->request(200, 'api/v1/dashboard')['metrics'];
+        self::assertSame($metrics['low'], $this->request(200, 'api/v1/products?scope=low')['total']);
+        self::assertSame($metrics['failures'], $this->request(200, 'api/v1/jobs?scope=sync&status=failed')['total']);
+    }
 }

@@ -19,8 +19,8 @@ final class Reports
         'marketplaces' => ['marketplace_accounts', 'id name', 'name'],
         'sync' => ['marketplace_sync_runs', 'id account_id status created_at', 'status detail'],
         'shipments' => ['shipments', 'order_id tracking status', 'order_id tracking status'],
-        'imports' => ['import_batches', 'id status accepted rejected created_at', 'status id'],
-        'jobs' => ['jobs', 'id type status attempts due', 'type status id'],
+        'imports' => ['(SELECT id,delimiter,dry_run,status,accepted,rejected,last_row,created_at FROM import_batches) t', 'id status accepted rejected created_at', 'status id'],
+        'jobs' => ['(SELECT id,type,argument,status,attempts,due,error FROM jobs) t', 'id type status attempts due', 'type status id'],
         'audit-logs' => ['audit_logs', 'id actor action reference created_at', 'actor action reference'],
         'movements' => ['inventory_movements', 'id product_id operation created_at', 'operation reference actor']
     ];
@@ -33,18 +33,36 @@ final class Reports
             }
         }
         [$source,$sorts,$fields] = self::SOURCES[$resource] ?? throw new Problem('Unknown resource', 404);
+        if (isset($a['active']) && !in_array($a['active'], ['', '0', '1', 0, 1], true)) {
+            throw new Problem('Invalid active flag', 422, 'active');
+        }
         $cols = explode(' ', $sorts);
         $sort = $a['sort'] ?? $cols[0];
         if (!in_array($sort, $cols, true)) {
             throw new Problem('Invalid sort');
         }
+        if (!in_array($a['dir'] ?? 'desc', ['asc', 'desc'], true)) {
+            throw new Problem('Invalid direction', 422, 'dir');
+        }
+        foreach (['page' => 1000000, 'limit' => 100] as $key => $max) {
+            if (isset($a[$key]) && !filter_var($a[$key], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => $max]])) {
+                throw new Problem("Invalid $key", 422, $key);
+            }
+        }
         $dir = ($a['dir'] ?? '') === 'asc' ? 'ASC' : 'DESC';
-        $page = max(1, min(1000000, (int) ($a['page'] ?? 1)));
-        $size = max(1, min(100, (int) ($a['limit'] ?? 15)));
+        $page = (int) ($a['page'] ?? 1);
+        $size = (int) ($a['limit'] ?? 15);
         $where = ' WHERE 1';
         $args = [];
+        if (($a['scope'] ?? '') !== '') {
+            $where .= match ([$resource, $a['scope']]) {
+                ['products', 'low'] => ' AND active=1 AND COALESCE((SELECT SUM(on_hand-reserved) FROM inventory_balances WHERE product_id=products.id),0)<10',
+                ['jobs', 'sync'] => " AND type IN ('sync','stock')",
+                default => throw new Problem('Invalid scope', 422, 'scope'),
+            };
+        }
         if (isset($a['q']) && $a['q'] !== '') {
-            if (!is_string($a['q']) || strlen($a['q']) > 150) {
+            if (!is_string($a['q']) || !mb_check_encoding($a['q'], 'UTF-8') || mb_strlen($a['q']) > 150) {
                 throw new Problem('Invalid query');
             }
             $parts = [];

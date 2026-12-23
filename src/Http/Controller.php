@@ -23,6 +23,10 @@ final class Controller
 
     public function dispatch(string $method, string $path, array $a, array $user, string $client): array
     {
+        // Only one spelling of each resource ID may participate in a replay key.
+        if (preg_match('~/(?:0[0-9]+|[0-9]{20,})(?:/|$)~D', $path)) {
+            throw new Problem('Invalid resource ID', 404);
+        }
         $reports = new Reports($this->db);
         $orders = new Orders($this->db);
         if ($method === 'GET') {
