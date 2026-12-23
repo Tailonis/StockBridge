@@ -1,5 +1,7 @@
 # StockBridge
 
+[![StockBridge CI](https://github.com/Tailonis/StockBridge/actions/workflows/php.yml/badge.svg?branch=main)](https://github.com/Tailonis/StockBridge/actions/workflows/php.yml)
+
 StockBridge manages new and refurbished networking equipment across three warehouses. Sales staff can reserve several items together, ship an order once and trace every unit through an append-only movement ledger. Two fictional marketplaces and a carrier run over local HTTP.
 
 **Start a review with `make setup`, then `make demo`.** The [race tests](tests/Concurrency/RaceTest.php) put independent buyers behind a barrier. The [order service](src/Application/Orders.php) shows where stock is locked, deducted and restored. The [demo guide](docs/DEMO.md) covers seven business failures.
