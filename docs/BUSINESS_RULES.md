@@ -2,6 +2,8 @@
 
 SKU is unique. Deactivate products to keep references intact. A new order accepts active products only, 1–100 distinct lines and 1–99,999 units per line. A pending order can still reserve a previously selected product. The internal number is SB- followed by the order primary key. A null marketplace denotes Direct. A marketplace requires both account and external ID. Prices are USD strings with up to two decimal places. MariaDB multiplies exact DECIMAL snapshots by integer units. Total excludes tax and freight.
 
+A paid marketplace pull can reserve a matching pending order. The order keeps its original prices. A rejected reservation leaves a previously pending order pending. Repeated imports preserve later states including cancellation, expiry and return.
+
 | From | Action | To | Physical change | Held change |
 |---|---|---|---|---|
 | New | Create | pending | 0 | 0 |

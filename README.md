@@ -15,13 +15,15 @@ docker compose up --build -d
 docker compose exec -T app sh bin/setup
 ```
 
-Open [localhost:8187](http://localhost:8187). Setup installs dependencies, migrates, seeds an empty database, enables scheduling and prints `[]` when inventory reconciles. A new installation can show an unhealthy app until setup finishes. Run setup again after pulling changes. To use another port, copy `.env.example` to `.env` and change `APP_PORT` before starting.
+Open [localhost:8187](http://localhost:8187). Setup installs dependencies, migrates, seeds an empty database, enables scheduling and prints `[]` when inventory reconciles. A new installation can show an unhealthy app until setup finishes. Run setup again after pulling changes. On an existing installation, apply the product version migration with `make migrate` before editing products, then restart the worker to load updated PHP code. To use another port, copy `.env.example` to `.env` and change `APP_PORT` before starting.
 
 | Login | Local password | Access |
 |---|---|---|
 | admin | BridgeDemo42! | Operations, token issuance and failed job retry |
 | manager | BridgeDemo42! | Operations and personal token issuance |
 | viewer | BridgeDemo42! | Read only |
+
+All roles can browse the same sections, including purchase costs and audit history. Select the role in the top bar to review permissions. Tabs in one browser profile share a session. Use separate profiles to compare roles side by side.
 
 Follow the [15-minute manual verification plan](docs/MANUAL_QA.md) to check permissions, move stock between warehouses and trace an order through fulfillment and return.
 
