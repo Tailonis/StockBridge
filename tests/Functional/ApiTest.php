@@ -139,6 +139,33 @@ final class ApiTest extends DatabaseCase
         self::assertSame(3, $this->request(200, $path, $next, 'after-upgrade', 'PATCH')['version']);
     }
 
+    public function testDirectOrderMustOmitMarketplaceIdentifiers(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $p = $this->product('CHANNEL-PAIR');
+        $order = $this->order($p, 1);
+        foreach ([['external_id' => null], ['account_id' => null], ['external_id' => 'M-1'], ['account_id' => 1]] as $invalid) {
+            $this->request(422, 'api/v1/orders', $invalid + $order, 'pair');
+            self::assertSame([5, 0, 5], $this->balance($p));
+        }
+        $this->request(201, 'api/v1/orders', $order, 'pair');
+        self::assertSame([5, 1, 4], $this->balance($p));
+    }
+
+    public function testNullReasonCannotMoveStockOrConsumeTheKey(): void
+    {
+        $this->token = (new Auth($this->db))->token(1);
+        $p = $this->product('NULL-REASON');
+        $move = ['product_id' => $p, 'warehouse_id' => 1, 'quantity' => 1];
+        foreach (['receive', 'adjust', 'transfer'] as $operation) {
+            $error = $this->request(422, "api/v1/inventory/$operation", $move + ['destination' => 2, 'reason' => null]);
+            self::assertSame('reason', $error['field']);
+        }
+        self::assertSame([5, 0, 5], $this->balance($p));
+        $this->request(200, 'api/v1/inventory/receive', $move);
+        self::assertSame([6, 0, 6], $this->balance($p));
+    }
+
     public function testJsonIntegerFields(): void
     {
         $this->token = (new Auth($this->db))->token(1);

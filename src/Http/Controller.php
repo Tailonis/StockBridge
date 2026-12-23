@@ -94,7 +94,7 @@ final class Controller
                 return (new Catalog($this->db))->save($a);
             }
             if (str_starts_with($client, 'token') && ($path === 'orders' || str_starts_with($path, 'inventory/'))) {
-                $this->validateJsonNumbers($path, $a);
+                $this->validateWritePayload($path, $a);
             }
             if ($path === 'orders') {
                 return $orders->create($a);
@@ -116,7 +116,7 @@ final class Controller
         });
     }
 
-    private function validateJsonNumbers(string $path, array $data): void
+    private function validateWritePayload(string $path, array $data): void
     {
         $fields = match ($path) {
             'orders' => ['warehouse_id', 'account_id'],
@@ -127,6 +127,12 @@ final class Controller
             if (array_key_exists($field, $data) && !is_int($data[$field])) {
                 throw new Problem('Expected a JSON integer', 422, $field);
             }
+        }
+        if ($path === 'orders' && array_key_exists('external_id', $data) && !is_string($data['external_id'])) {
+            throw new Problem('Expected an external order identifier', 422, 'external_id');
+        }
+        if (str_starts_with($path, 'inventory/') && array_key_exists('reason', $data) && !is_string($data['reason'])) {
+            throw new Problem('Expected a reason string', 422, 'reason');
         }
         if ($path === 'orders' && is_array($data['items'] ?? null)) {
             foreach ($data['items'] as $line) {

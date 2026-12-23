@@ -75,10 +75,15 @@ assert check("/products/{id}", id=pid)["price"] == "19.05"
 assert check("/products", query={"sku": "CONTRACT"})["id"] == pid
 check("/products", query={"scope": "low"})
 stock = dict(warehouse_id=1, product_id=pid, quantity=20)
+for operation in ("receive", "adjust", "transfer"):
+    check("/inventory/" + operation, "post", {**stock, "destination": 2, "reason": None},
+          status=422, valid_request=False)
 check("/inventory/receive", "post", stock)
 check("/inventory/adjust", "post", {**stock, "quantity": -2})
 check("/inventory/transfer", "post", {**stock, "quantity": 2, "destination": 2})
 order = dict(customer="Contract buyer", warehouse_id=1, items=[dict(product_id=pid, quantity=2)])
+for invalid in [{"external_id": None}, {"external_id": "M-1"}, {"account_id": 1}]:
+    check("/orders", "post", {**order, **invalid}, status=422, valid_request=False)
 for items in [{"0": order["items"][0]}, {"0": order["items"][0], "1": order["items"][0]}, {}, []]:
     check("/orders", "post", {**order, "items": items, "reserve": True}, status=422, valid_request=False)
 for invalid in ["1", 0, 1.5, None]:
