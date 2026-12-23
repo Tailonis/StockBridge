@@ -54,7 +54,7 @@ final class Db
     public function requireTransaction(): void
     {
         if (!$this->depth) {
-            throw new \LogicException('A ledger write requires an active transaction');
+            throw new \LogicException('This write requires an active transaction');
         }
     }
 

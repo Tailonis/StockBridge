@@ -96,8 +96,8 @@ final class Reports
 (SELECT COUNT(*) FROM jobs WHERE status='failed' AND type IN('sync','stock')) failures,
 (SELECT COUNT(*) FROM (SELECT p.id FROM products p LEFT JOIN inventory_balances b ON p.id=b.product_id WHERE p.active=1 GROUP BY p.id HAVING COALESCE(SUM(on_hand-reserved),0)<10) low) low FROM inventory_balances JOIN products ON products.id=product_id"),
             'low' => $this->db->rows('SELECT sku,name,COALESCE(SUM(on_hand-reserved),0) available FROM products p LEFT JOIN inventory_balances b ON p.id=b.product_id WHERE p.active=1 GROUP BY p.id HAVING available<10 ORDER BY available,sku LIMIT 5'),
-            'orders' => $this->listing('orders', ['limit' => 5])['rows'],
-            'sync' => $this->listing('sync', ['limit' => 4])['rows'],
+            'orders' => $this->db->rows('SELECT * FROM ' . self::SOURCES['orders'][0] . ' ORDER BY id DESC LIMIT 5'),
+            'sync' => $this->db->rows('SELECT * FROM marketplace_sync_runs ORDER BY id DESC LIMIT 4'),
             'chart' => $this->db->rows('SELECT DATE(created_at) day,SUM(GREATEST(physical_delta,0)) inbound,SUM(GREATEST(-physical_delta,0)) outbound FROM inventory_movements WHERE created_at>=CURRENT_DATE-INTERVAL 13 DAY GROUP BY day ORDER BY day'),
         ];
     }

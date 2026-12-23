@@ -113,6 +113,7 @@ final class Imports
     {
         $this->db->tx(function () use ($id, $rows) {
             $b = $this->db->one('SELECT * FROM import_batches WHERE id=? FOR UPDATE', [$id]);
+            $catalog = new Catalog($this->db);
             $ok = $bad = 0;
             foreach ($rows as $num => $cells) {
                 if ($num <= $b['last_row'] || $cells === [null]) {
@@ -122,10 +123,7 @@ final class Imports
                     if (count($cells) !== count(self::HEADER)) {
                         throw new Problem('Wrong column count');
                     }
-                    $p = array_combine(self::HEADER, $cells);
-                    $p = \StockBridge\Domain\Input::product($p);
-                    $this->db->run('INSERT INTO import_rows VALUES(?,?)', [$id, $p['sku']]);
-                    (new Catalog($this->db))->save($p, null, (bool) $b['dry_run']);
+                    $catalog->importRow(array_combine(self::HEADER, $cells), $id, dry: (bool) $b['dry_run']);
                     $ok++;
                 } catch (Problem|\mysqli_sql_exception $e) {
                     if ($e instanceof \mysqli_sql_exception && $e->getCode() !== 1062) {
